@@ -2,22 +2,25 @@
 import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, rc, isi, sub, urutNama, namaRanting, itemKomponen, targetItem, skorItem, BIDANG, galatHtml } from './state.js';
 import { saringHtml, saring } from './admin-peserta.js';
 import { d1 } from './pdf.js';
+import { pantauHadir } from './hadir.js';
 
 const { setDoc, onSnapshot } = F;
-const KET = { fisik: 'Isi hasil hitungan. Nilainya dihitung dari target tiap tingkatan di Pengaturan.', teknik: 'Isi nilai atau jumlah sesuai target di Pengaturan. Target bawaan 100, jadi isi 0 sampai 100.', seni: 'Isi jumlah jurus yang benar. Nilai 100 bila mencapai target tingkatannya.' };
+const KET = { fisik: 'Isi hasil hitungan. Nilainya dihitung dari target tiap tingkatan di Pengaturan.', teknik: 'Isi jumlah teknik yang bisa diperagakan dengan benar. Nilai 100 bila mencapai target sabuknya.', seni: 'Isi jumlah jurus yang benar. Nilai 100 bila mencapai target tingkatannya.' };
 
 export function adminNilai(k) {
   const item = itemKomponen(S.ujian, k), kb = BIDANG[k]; let ps = null, nl = null;
   kerangka(`${judul({ fisik: 'Fisik', teknik: 'Teknik', seni: 'Seni' }[k], KET[k])}
     ${k === 'fisik' ? '<div class="stopwatch"><span class="waktu" id="sw">01:00</span><button id="swm">Mulai 1 menit</button><button id="swr" class="alt">Ulang</button></div>' : ''}
-    <div class="card">${saringHtml()}<div class="gulir"><table class="tabel-tes"><thead><tr><th>Nama</th>${item.map(([, t]) => `<th>${t}</th>`).join('')}<th class="angka">Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="${item.length + 2}">Memuat...</td></tr></tbody></table></div></div>`, `admin/${k}`);
+    <div class="card">${saringHtml()}<p id="gg" class="muted"></p><div class="gulir"><table class="tabel-tes"><thead><tr><th>Nama</th>${item.map(([, t]) => `<th>${t}</th>`).join('')}<th class="angka">Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="${item.length + 2}">Memuat...</td></tr></tbody></table></div></div>`, `admin/${k}`);
   const skor = (p, id) => skorItem(S.ujian, p.sabuk, k, id, ((nl.get(p.id) || {})[kb] || {})[id]);
   // Seni tunggal dan jurus paket punya bobot sendiri, jadi nilainya ditampilkan terpisah.
   const nilaiBaris = (p) => { const s = item.map(([id]) => skor(p, id)); return k === 'seni' ? s.map(d1).join(' / ') : s.some((x) => x !== null) ? d1(s.reduce((a, x) => a + (x ?? 0), 0) / s.length) : '-'; };
   const gambar = () => {
-    if (!ps || !nl) return;
-    $('#tb').innerHTML = saring(ps).map((p) => { const n = (nl.get(p.id) || {})[kb] || {}; return `<tr data-id="${esc(p.id)}"><td class="nm">${esc(p.nama)}<div class="muted">${esc(namaRanting(p.ranting))} · ${esc(p.sabuk)}</div></td>${item.map(([id, t]) => `<td><input type="number" inputmode="decimal" min="0" max="${k === 'fisik' ? 10000 : targetItem(S.ujian, p.sabuk, k, id)}" step="any" data-k="${id}" value="${n[id] ?? ''}" aria-label="${t} ${esc(p.nama)}"><small class="muted target">target ${targetItem(S.ujian, p.sabuk, k, id)}</small></td>`).join('')}<td class="angka na"><b>${nilaiBaris(p)}</b></td></tr>`; }).join('') || `<tr><td colspan="${item.length + 2}">Tidak ada peserta.</td></tr>`;
+    if (!ps || !nl || !hd.siap() || !$('#tb')) return; const ikut = ps.filter((p) => !hd.gugur(p)), n0 = ps.length - ikut.length; $('#gg').textContent = n0 ? `${n0} peserta tidak ditampilkan karena tidak hadir.` : '';
+    $('#tb').innerHTML = saring(ikut).map((p) => { const n = (nl.get(p.id) || {})[kb] || {}; return `<tr data-id="${esc(p.id)}"><td class="nm">${esc(p.nama)}<div class="muted">${esc(namaRanting(p.ranting))} · ${esc(p.sabuk)}${p.lunas ? '' : ' · belum bayar'}</div></td>${item.map(([id, t]) => `<td><input type="number" inputmode="decimal" min="0" max="${k === 'fisik' ? 10000 : targetItem(S.ujian, p.sabuk, k, id)}" step="any" data-k="${id}" value="${n[id] ?? ''}" aria-label="${t} ${esc(p.nama)}"><small class="muted target">target ${targetItem(S.ujian, p.sabuk, k, id)}</small></td>`).join('')}<td class="angka na"><b>${nilaiBaris(p)}</b></td></tr>`; }).join('') || `<tr><td colspan="${item.length + 2}">Tidak ada peserta.</td></tr>`;
   };
+  const aman = () => { if ($('#tb') && !$('#tb').contains(document.activeElement)) gambar(); }; // tidak menggambar ulang saat admin mengetik
+  const hd = pantauHadir(aman);
   ['q', 'fr', 'ft'].forEach((i) => $('#' + i).addEventListener('input', gambar));
   $('#tb').addEventListener('change', async (e) => {
     const i = e.target, tr = i.closest('tr'), v = i.value === '' ? null : Number(i.value);
@@ -28,9 +31,8 @@ export function adminNilai(k) {
   });
   // Enter pindah ke peserta berikutnya di kolom yang sama.
   $('#tb').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const b = e.target.closest('tr').nextElementSibling, n = b && $(`[data-k="${e.target.dataset.k}"]`, b); if (n) n.focus(); else e.target.blur(); });
-  sub(onSnapshot(rc('peserta'), (s) => { ps = s.docs.map(isi).sort(urutNama); gambar(); }, (e) => { $('#main').innerHTML = galatHtml(e); }));
-  // Saat admin sedang mengetik, tabel tidak digambar ulang agar isiannya tidak hilang.
-  sub(onSnapshot(rc('nilai'), (s) => { nl = new Map(s.docs.map((x) => [x.id, x.data()])); if (!$('#tb').contains(document.activeElement)) gambar(); }, (e) => { $('#main').innerHTML = galatHtml(e); }));
+  sub(onSnapshot(rc('peserta'), (s) => { ps = s.docs.map(isi).sort(urutNama); aman(); }, (e) => { $('#main').innerHTML = galatHtml(e); }));
+  sub(onSnapshot(rc('nilai'), (s) => { nl = new Map(s.docs.map((x) => [x.id, x.data()])); aman(); }, (e) => { $('#main').innerHTML = galatHtml(e); }));
   if (k === 'fisik') pasangStopwatch();
 }
 function bunyi(f = 880, ms = 500) { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.frequency.value = f; o.connect(a.destination); o.start(); o.stop(a.currentTime + ms / 1000); o.onended = () => a.close(); } catch (e) { /* tanpa suara */ } }

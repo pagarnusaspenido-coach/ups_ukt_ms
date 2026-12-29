@@ -1,5 +1,6 @@
 // Peserta: daftar sesi tes, pengerjaan tes tulis dan Kraepelin, serta layar terkunci.
 import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, rd, rc, isi, rentang, sub, kini, setJam, tanya, galatHtml, urutanAcak, lajurKraepelin } from './state.js';
+import { hadirSaya } from './hadir.js';
 import { mulaiJaga, masukPenuh, keluarPenuh, bisaPenuh } from './pengaman.js';
 
 const { getDoc, getDocFromServer, setDoc, updateDoc, onSnapshot, serverTimestamp } = F;
@@ -14,21 +15,24 @@ const bacaLokal = (tid) => { try { return JSON.parse(localStorage.getItem(kunciL
 const tulisLokal = (tid, j) => { try { localStorage.setItem(kunciLokal(tid), JSON.stringify(j)); } catch (e) { /* abaikan */ } };
 const hapusLokal = (tid) => { try { localStorage.removeItem(kunciLokal(tid)); } catch (e) { /* abaikan */ } };
 
+const tidakHadir = '<div class="card"><h2>Anda tidak tercatat hadir</h2><p>Absensi sudah ditutup dan nama Anda belum tercatat, jadi tes tidak bisa dibuka. Hubungi panitia bila Anda sebenarnya hadir.</p></div>';
 export async function halamanTesSaya(tipe, tid) {
   if (tid) { await halamanSatuTes(tipe, tid); return; }
   kerangka(`${judul(NAMA[tipe], 'Tes muncul di sini sesuai tingkatan dan jam yang ditentukan panitia.')}<div id="isi"><p class="loading">Memuat...</p></div>`, `a/${tipe}`);
-  let versi = 0;
+  let versi = 0, data = null;
+  const gambar = () => { const el = $('#isi'); if (!el || !data) return; const { ds, kj, es, gugur } = data; if (gugur) { el.innerHTML = tidakHadir; return; }
+    el.innerHTML = ds.length ? ds.map((t, i) => { const k = kj[i] && kj[i].exists() ? kj[i].data() : null, w = kini(), buka = w >= t.mulai.toMillis() && w <= t.selesai.toMillis();
+      return `<div class="card baris"><div><h2>${esc(t.nama)}</h2><p class="muted">${rentang(t)} · ${menit(t.durasiDetik)}${t.jumlahSoal ? ` · ${t.jumlahSoal[S.peserta.sabuk] || 0} soal` : ''}</p></div>
+        <div>${k && ['selesai', 'dihentikan'].includes(k.status) ? (es[i] && !es[i].exists() && w <= t.selesai.toMillis() + 7200000 ? `<a class="btn" href="#/a/${tipe}/${t.id}">Isi soal esai</a>` : labelStatus(k.status)) : k ? `<a class="btn" href="#/a/${tipe}/${t.id}">Lanjutkan</a>` : buka ? `<a class="btn" href="#/a/${tipe}/${t.id}">Buka tes</a>` : `<span class="pill pill-abu">${w < t.mulai.toMillis() ? 'Belum dibuka' : 'Sudah ditutup'}</span>`}</div></div>`; }).join('') : '<div class="card"><p>Belum ada tes untuk tingkatan Anda.</p></div>';
+  };
   sub(onSnapshot(rc('tes'), async (s) => {
     const v = ++versi;
     const ds = s.docs.map(isi).filter((t) => t.tipe === tipe && t.mode !== 'manual' && t.sabuk.includes(S.peserta.sabuk)).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
     const [kj, es] = await Promise.all([Promise.all(ds.map((t) => getDoc(rd('tes', t.id, 'pengerjaan', S.peserta.id)).catch(() => null))), Promise.all(ds.map((t) => (esaiSaya(t).length ? getDoc(rd('tes', t.id, 'esai', S.peserta.id)).catch(() => null) : null)))]);
-    const el = $('#isi'); if (!el || v !== versi) return;
-    el.innerHTML = ds.length ? ds.map((t, i) => { const k = kj[i] && kj[i].exists() ? kj[i].data() : null, w = kini(), buka = w >= t.mulai.toMillis() && w <= t.selesai.toMillis();
-      return `<div class="card baris"><div><h2>${esc(t.nama)}</h2><p class="muted">${rentang(t)} · ${menit(t.durasiDetik)}${t.jumlahSoal ? ` · ${t.jumlahSoal[S.peserta.sabuk] || 0} soal` : ''}</p></div>
-        <div>${k && ['selesai', 'dihentikan'].includes(k.status) ? (es[i] && !es[i].exists() && w <= t.selesai.toMillis() + 7200000 ? `<a class="btn" href="#/a/${tipe}/${t.id}">Isi soal esai</a>` : labelStatus(k.status)) : k ? `<a class="btn" href="#/a/${tipe}/${t.id}">Lanjutkan</a>` : buka ? `<a class="btn" href="#/a/${tipe}/${t.id}">Buka tes</a>` : `<span class="pill pill-abu">${w < t.mulai.toMillis() ? 'Belum dibuka' : 'Sudah ditutup'}</span>`}</div></div>`; }).join('') : '<div class="card"><p>Belum ada tes untuk tingkatan Anda.</p></div>';
+    const { gugur } = await hadirSaya().catch(() => ({ gugur: false })); if (v !== versi) return; data = { ds, kj, es, gugur }; gambar();
   }, (e) => { const el = $('#isi'); if (el) el.innerHTML = galatHtml(e); }));
-  // Segarkan status buka/tutup setiap 20 detik.
-  const iv = setInterval(() => { if (!S.tesAktif) S.rute(); }, 20000); sub(() => clearInterval(iv));
+  // Segarkan status buka/tutup dari data yang sudah ada, tanpa membaca ulang database.
+  const iv = setInterval(gambar, 20000); sub(() => clearInterval(iv));
 }
 
 async function halamanSatuTes(tipe, tid) {
@@ -38,7 +42,8 @@ async function halamanSatuTes(tipe, tid) {
   try { const d = await getDoc(rd('tes', tid)); if (!d.exists()) throw new Error('Tes tidak ditemukan.'); t = isi(d); } catch (e) { $('#main').innerHTML = galatHtml(e); return; }
 
   // ----- layar di luar pengerjaan -----
-  function layarAwal() {
+  async function layarAwal() {
+    if ((await hadirSaya().catch(() => ({ gugur: false }))).gugur) { $('#main').innerHTML = tidakHadir; return; }
     $('#main').innerHTML = `<div class="kotak lebar"><div class="card"><h1>${esc(t.nama)}</h1><p>Waktu mengerjakan <b>${menit(t.durasiDetik)}</b>${t.jumlahSoal ? `, <b>${t.jumlahSoal[p.sabuk]} soal</b> tingkatan ${esc(p.sabuk)}` : ''}.</p>
       ${tipe === 'kraepelin' ? `<p>Jumlahkan dua angka yang disorot, lalu tekan <b>angka satuannya saja</b>. Contoh: 8 + 7 = 15, tekan <b>5</b>. Lajur berganti otomatis setiap ${t.detikLajur} detik, terus kerjakan sampai waktu habis.</p>` : ''}
       <div class="ban"><b>Setelah tes dimulai, jangan keluar dari halaman ini.</b> Pindah aplikasi, membagi layar, menurunkan panel notifikasi, atau mematikan layar akan mengunci tes sampai panitia mengizinkan. Batasnya ${S.ujian.batasKeluar} kali, setelah itu tes dihentikan.</div>

@@ -1,5 +1,6 @@
 // Admin: sesi absensi dengan kode QR yang berganti setiap 30 detik.
 import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, hariIni, urutNama, namaRanting, rentang, waktuMs, kini, jam, tanya, muatSkrip, galatHtml, TINGKATAN } from './state.js';
+import { status } from './hadir.js';
 
 const { addDoc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, Timestamp, writeBatch } = F;
 export const centangTingkat = (pilih = TINGKATAN) => `<fieldset><legend>Tingkatan yang ikut</legend><div class="pilih-tk">${TINGKATAN.map((t) => `<label><input type="checkbox" name="tk" value="${t}" ${pilih.includes(t) ? 'checked' : ''}> ${t}</label>`).join('')}</div></fieldset>`;
@@ -12,7 +13,7 @@ export function bacaWaktu() {
 }
 
 export function adminAbsensi() {
-  kerangka(`${judul('Absensi', 'Online: yang tidak memindai sampai sesi berakhir dianggap gugur. Manual: yang ditandai Absen dianggap gugur.')}
+  kerangka(`${judul('Absensi', 'Yang tidak tercatat hadir sampai jam selesai dianggap gugur dan namanya hilang dari semua halaman penilaian. Bila keliru, tandai hadir di sini, namanya muncul lagi.')}
     <div class="grid g2"><div class="card"><h2>Buat sesi</h2><form id="fs"><label for="nm">Nama sesi</label><input id="nm" maxlength="80" value="Kehadiran ujian"><fieldset><legend>Cara absen</legend><label class="centang"><input type="radio" name="md" value="online" checked> Online: peserta memindai kode QR di lokasi</label><label class="centang"><input type="radio" name="md" value="manual"> Manual: panitia menandai Present atau Absen</label></fieldset>${isianWaktu()}${centangTingkat()}<button>Buat sesi absensi</button></form></div>
     <div class="card"><h2>Daftar sesi</h2><div id="isi"><p class="muted">Memuat...</p></div></div></div>`, 'admin/absensi');
   $('#fs').addEventListener('submit', async (e) => {
@@ -47,7 +48,7 @@ function absenManual(x) {
     try { if (status(hd.get(id)) === s) await deleteDoc(ref); else await setDoc(ref, { nama: p.nama, ranting: p.ranting, sabuk: p.sabuk, kode: '', waktu: serverTimestamp(), oleh: S.kedudukan, status: s }); } catch (er) { toast(pesanError(er), true); }
   });
 }
-export const status = (h) => (h ? h.status || 'present' : null);
+export { status };
 
 const kodeAcak = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14);
 export async function adminAbsensiDetail(sid) {

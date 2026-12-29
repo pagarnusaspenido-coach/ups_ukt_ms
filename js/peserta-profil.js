@@ -1,11 +1,12 @@
 // Peserta: profil + ID card, serta nilai dan rekap miliknya sendiri.
-import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, rc, isi, namaRanting, tglPanjang, gambarAman, galatHtml, KOMPONEN, itemKomponen, skorItem, targetItem, lencanaKat, hitungNilai, cekGugur, kini } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, isi, namaRanting, tglPanjang, gambarAman, galatHtml, KOMPONEN, itemKomponen, skorItem, targetItem, lencanaKat, hitungNilai, halanganSertifikat, muatUjian } from './state.js';
 import { unduhKartu, nomorPeserta } from './idcard.js';
 import { pdfPeserta, d1 } from './pdf.js';
 import { dialogSandi } from './halaman-auth.js';
-import { status } from './admin-absensi.js';
+import { hadirSaya, absensiPertama } from './hadir.js';
+import { unduhSertifikat } from './sertifikat.js';
 
-const { getDoc, getDocs } = F;
+const { getDoc } = F;
 
 export async function halamanProfil() {
   kerangka('<p class="loading">Memuat...</p>', 'a/profil');
@@ -29,12 +30,11 @@ export async function halamanProfil() {
 export async function halamanNilaiSaya() {
   kerangka('<p class="loading">Memuat...</p>', 'a/nilai');
   try {
-    const uid = S.peserta.id, p = S.peserta, u = S.ujian;
-    const [ns, ab] = await Promise.all([getDoc(rd('nilai', uid)), getDocs(rc('absensi'))]);
-    const n = ns.exists() ? ns.data() : {}, h = hitungNilai(n, u, p.sabuk);
-    const sesi = ab.docs.map(isi).map((s) => ({ ...s, selesaiMs: s.selesai.toMillis() }));
-    const hadir = new Map((await Promise.all(sesi.map((s) => getDoc(rd('absensi', s.id, 'hadir', uid))))).map((x, i) => [sesi[i].id, status(x.exists() ? x.data() : null)]));
-    const gugur = cekGugur({ sabuk: p.sabuk, daftarMs: p.daftarPada.toMillis() }, sesi, (id) => hadir.get(id), kini());
+    const uid = S.peserta.id;
+    const [ns, { gugur, sesi }, up] = await Promise.all([getDoc(rd('nilai', uid)), hadirSaya(), getDoc(rd('peserta', uid)), muatUjian()]);
+    if (up.exists()) S.peserta = isi(up);
+    const p = S.peserta, u = S.ujian, n = ns.exists() ? ns.data() : {}, h = hitungNilai(n, u, p.sabuk);
+    const hal = halanganSertifikat(p, h, gugur, u);
     const j = n.jurus || {}, brs = (t, v, nilai) => `<tr><td>${t}</td><td class="angka">${v}</td><td class="angka">${d1(nilai)}</td></tr>`;
     const rinci = (k) => (k === 'tulis' ? (n.tulis ? brs(n.tulis.manual ? 'Dinilai penguji' : 'Jawaban benar', n.tulis.manual ? '-' : `${n.tulis.benar} dari ${n.tulis.total}`, h.tulis.nilai) : '')
       : k === 'tunggal' || k === 'paket' ? (j[k] == null ? '' : brs('Jurus benar', `${j[k]} dari target ${targetItem(u, p.sabuk, 'seni', k)}`, h[k].nilai))
@@ -43,7 +43,9 @@ export async function halamanNilaiSaya() {
       <div class="card ringkas"><div><span class="muted">Nilai akhir</span><b class="besar">${gugur ? '-' : h.ada ? d1(h.akhir) : '-'}</b></div>
         <p>${gugur ? '<span class="pill pill-merah">Gugur</span> Anda tidak tercatat hadir pada sesi absensi.' : !h.ada ? 'Belum ada nilai yang masuk.' : `Kategori ${lencanaKat(h.kategori)} ${h.lengkap ? 'Semua ujian sudah dinilai.' : 'Nilai sementara, ujian yang belum dinilai masih dihitung 0.'}`}</p>
         <button id="up" ${h.ada ? '' : 'disabled'}>Unduh hasil (PDF)</button></div>
+      <div class="card baris"><div><h2>Sertifikat</h2><p>${hal ? esc(hal) : 'Selamat, Anda lulus. Sertifikat siap diunduh.'}</p></div><button id="us" ${hal ? 'disabled' : ''}>Unduh sertifikat</button></div>
       <div class="grid g2">${KOMPONEN.map(([k, t]) => `<div class="card"><h2>${t} <span class="nilai-kanan">${d1(h[k].nilai)}</span></h2>${rinci(k) ? `<table><thead><tr><th>Ujian</th><th class="angka">Hasil</th><th class="angka">Nilai</th></tr></thead><tbody>${rinci(k)}</tbody></table>` : '<p class="muted">Belum ada nilai.</p>'}</div>`).join('')}${u.krpAktif ? `<div class="card"><h2>Kraepelin <span class="nilai-kanan">${lencanaKat(h.krp && h.krp.kategori)}</span></h2>${h.krp ? `<p>${h.krp.benar} jawaban benar. Batas lulus ${h.krp.batas}: <b>${h.krp.lulus ? 'lulus' : 'belum lulus'}</b>.</p>` : '<p class="muted">Belum ada hasil.</p>'}<p class="muted">Tes tambahan, tidak dihitung dalam nilai akhir.</p></div>` : ''}</div>`;
+    $('#us').addEventListener('click', async (e) => { e.target.disabled = true; try { await unduhSertifikat(p, h.kategori, absensiPertama(sesi)); } catch (er) { toast(pesanError(er), true); } e.target.disabled = false; });
     $('#up').addEventListener('click', async (e) => { e.target.disabled = true; try { await pdfPeserta(p, n, h, gugur); } catch (er) { toast(pesanError(er), true); } e.target.disabled = false; });
   } catch (e) { $('#main').innerHTML = galatHtml(e); }
 }

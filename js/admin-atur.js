@@ -1,11 +1,13 @@
 // Admin: pengaturan ujian, dibagi per submenu.
 import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, muatUjian, KOMPONEN, FISIK, TEKNIK, SENI, TINGKATAN, UJIAN_BAWAAN, tanya, kompresGambar, gambarAman, unduhTeks, urutNama } from './state.js';
 import { mulaiPantau, sinkronJam } from './admin-tes.js';
+import { muatSertifikat } from './sertifikat.js';
 import { muatKartu, gambarKartu, templatContoh, bacaTemplat } from './idcard.js';
+import { aturSertifikat } from './admin-sertifikat.js';
 import { buatAkunPanitia, loginRef } from './akun.js';
 
 const { doc, collection, getDocs, setDoc, updateDoc, serverTimestamp, query, where, writeBatch } = F;
-const SUB = [['', 'Pengaturan'], ['fisik', 'Fisik'], ['teknik', 'Teknik'], ['seni', 'Seni'], ['tulis', 'Tes tulis'], ['kraepelin', 'Kraepelin'], ['kartu', 'ID card'], ['panitia', 'Panitia']];
+const SUB = [['', 'Pengaturan'], ['fisik', 'Fisik'], ['teknik', 'Teknik'], ['seni', 'Seni'], ['tulis', 'Tes tulis'], ['kraepelin', 'Kraepelin'], ['kartu', 'ID card'], ['sertifikat', 'Sertifikat'], ['panitia', 'Panitia']];
 async function aktifkan(pid) { await setDoc(doc(db, 'ujian_pengaturan', 'aktif'), { pid }); await muatUjian(pid); await sinkronJam(); mulaiPantau(); }
 const num = (id, t, v, min, max, ket = '') => `<div><label for="${id}">${t}</label><input id="${id}" type="number" min="${min}" max="${max}" step="any" value="${v}">${ket ? `<span class="muted">${ket}</span>` : ''}</div>`;
 async function simpan(data) { await updateDoc(doc(db, 'ujian', S.pid), data); await muatUjian(); toast('Pengaturan tersimpan.'); }
@@ -17,13 +19,13 @@ const tabelTarget = (kolom, nilai) => `<div class="gulir"><table class="tabel-te
 function bacaTarget() { const h = {}; $$('[data-s]').forEach((i) => { const v = Number(i.value); if (!(v > 0 && v <= 10000)) { i.focus(); throw new Error('Semua target harus lebih dari 0.'); } (h[i.dataset.s] = h[i.dataset.s] || {})[i.dataset.k] = v; }); return h; }
 
 export async function adminAtur(bagian = '') {
-  if (!S.pid) bagian = ''; const isi = { '': umum, fisik, teknik, seni, tulis, kraepelin, kartu, panitia }[bagian] ? bagian : '';
+  if (!S.pid) bagian = ''; const isi = { '': umum, fisik, teknik, seni, tulis, kraepelin, kartu, sertifikat: aturSertifikat, panitia }[bagian] ? bagian : '';
   kerangka(`${judul('Pengaturan', S.ujian ? esc(S.ujian.nama) : '')}${S.pid ? `<div class="tab">${SUB.map(([k, n]) => `<a href="#/admin/atur${k ? '/' + k : ''}" class="${k === isi ? 'on' : ''}">${n}</a>`).join('')}</div>` : ''}<div id="isi"></div>`, 'admin/atur');
-  await { '': umum, fisik, teknik, seni, tulis, kraepelin, kartu, panitia }[isi]();
+  await { '': umum, fisik, teknik, seni, tulis, kraepelin, kartu, sertifikat: aturSertifikat, panitia }[isi]();
 }
 const halamanTarget = (kunci, kolom, ket) => () => { $('#isi').innerHTML = `<form id="fa" class="card"><p>${ket}</p>${tabelTarget(kolom, S.ujian[kunci])}<button type="submit">Simpan target</button></form>`; saat('#fa', () => simpan({ [kunci]: bacaTarget() })); };
 const fisik = halamanTarget('target', FISIK, 'Jumlah yang bernilai 100 untuk setiap sabuk. Hasil di bawah target dinilai sebanding, misalnya 15 dari target 20 bernilai 75.');
-const teknik = halamanTarget('targetTeknik', TEKNIK, 'Angka yang dianggap sempurna. Biarkan 100 bila penguji memberi nilai 0 sampai 100. Bila penguji menghitung jumlah gerakan yang benar, isi jumlah gerakannya.');
+const teknik = halamanTarget('targetTeknik', TEKNIK, 'Jumlah teknik yang harus bisa disebutkan dan diperagakan dengan benar untuk nilai 100.');
 const seni = halamanTarget('targetSeni', SENI, 'Jumlah jurus yang harus benar untuk nilai 100. Seni tunggal seluruhnya 14 jurus, jurus paket 9 jurus.');
 const tulis = () => {
   $('#isi').innerHTML = `<form id="fa" class="card"><p>Jumlah jawaban benar untuk nilai 100. Bila soal di sesi lebih sedikit dari target, yang dipakai jumlah soalnya.</p>${tabelTarget([['benar', 'Target jawaban benar']], S.ujian.targetTulis)}<div class="row">${num('bk', 'Batas keluar dari halaman tes (kali)', S.ujian.batasKeluar, 1, 10, 'Berlaku untuk tes tulis dan Kraepelin')}</div><button type="submit">Simpan target</button></form>`;
@@ -52,7 +54,7 @@ async function umum() {
     e.preventDefault(); const nama = $('#nb').value.trim(); if (!nama) { toast('Isi nama ujian.', true); return; }
     if (u && !await tanya(`<h3>Buat dan aktifkan "${esc(nama)}"?</h3><p>Peserta perlu didaftarkan lagi untuk ujian ini. Data ${esc(u.nama)} tetap tersimpan.</p>`, 'Buat ujian')) return;
     try {
-      const r = doc(collection(db, 'ujian')), k = u ? await muatKartu() : null; await setDoc(r, { ...UJIAN_BAWAAN, ...(u || {}), nama, tanggal: '', pendaftaran: true, dibuatPada: serverTimestamp() }); if (k) await setDoc(doc(db, 'ujian', r.id, 'kartu', 'desain'), k);
+      const r = doc(collection(db, 'ujian')), k = u ? await muatKartu() : null, sf = u ? await muatSertifikat() : null; await setDoc(r, { ...UJIAN_BAWAAN, ...(u || {}), nama, tanggal: '', pendaftaran: true, nomorAkhir: 0, dibuatPada: serverTimestamp() }); if (sf) await setDoc(doc(db, 'ujian', r.id, 'kartu', 'sertifikat'), sf); if (k) await setDoc(doc(db, 'ujian', r.id, 'kartu', 'desain'), k);
       await aktifkan(r.id); toast('Ujian dibuat. Lengkapi tanggal dan lokasinya.'); adminAtur();
     } catch (er) { toast(pesanError(er), true); }
   });

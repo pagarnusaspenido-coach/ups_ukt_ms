@@ -4,6 +4,7 @@ import { centangTingkat, bacaTingkat, isianWaktu, bacaWaktu, hapusIsi } from './
 import { optTingkat } from './admin-peserta.js';
 import { labelStatus, menit } from './peserta-tes.js';
 import { dialogEsai } from './admin-esai.js';
+import { pantauHadir } from './hadir.js';
 
 const { doc, collection, getDoc, getDocs, getDocFromServer, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch } = F;
 const soalRef = (...p) => (p.length ? doc(db, 'ujian_soal', ...p) : collection(db, 'ujian_soal'));
@@ -145,13 +146,18 @@ async function hapusSesi(tipe, tid) {
 }
 // Tes tulis di kertas: admin mengetik nilainya.
 async function nilaiManual(t) {
-  kerangka(`${judul(t.nama, `Nilai manual · ${rentang(t)}`)}<p><a href="#/admin/tulis">Kembali ke daftar sesi</a></p><div class="card"><p>Isi nilai 0 sampai 100. Tersimpan otomatis.</p><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="gulir mt"><table class="tabel-tes"><thead><tr><th>No.</th><th>Nama</th><th>Asal ranting</th><th>Naik ke</th><th>Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="5">Memuat...</td></tr></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`, 'admin/tulis');
+  kerangka(`${judul(t.nama, `Nilai manual · ${rentang(t)}`)}<p><a href="#/admin/tulis">Kembali ke daftar sesi</a></p><div class="card"><p>Isi nilai 0 sampai 100. Tersimpan otomatis. <span id="gg"></span></p><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="gulir mt"><table class="tabel-tes"><thead><tr><th>No.</th><th>Nama</th><th>Asal ranting</th><th>Naik ke</th><th>Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="5">Memuat...</td></tr></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`, 'admin/tulis');
   $('#hps').onclick = () => hapusSesi('tulis', t.id);
-  try {
-    const [ps, nl] = await Promise.all([getDocs(rc('peserta')), getDocs(rc('nilai'))]), n = new Map(nl.docs.map((x) => [x.id, x.data().tulis])), ds = ps.docs.map(isi).filter((p) => t.sabuk.includes(p.sabuk)).sort(urutNama); if (!$('#tb')) return;
-    $('#tb').innerHTML = ds.map((p, i) => { const v = n.get(p.id), sini = v && v.tid === t.id; return `<tr data-id="${esc(p.id)}" data-nm="${esc(p.nama.toLowerCase())}"><td>${i + 1}</td><td class="nm">${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><input type="number" inputmode="decimal" min="0" max="100" step="any" value="${sini ? v.skor : ''}" aria-label="Nilai ${esc(p.nama)}">${v && !sini ? '<small class="muted target">sudah ada nilai dari sesi lain</small>' : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">Belum ada peserta untuk tingkatan ini.</td></tr>';
-  } catch (e) { toast(pesanError(e), true); }
-  $('#q').oninput = () => $$('#tb tr[data-nm]').forEach((r) => { r.hidden = !r.dataset.nm.includes($('#q').value.trim().toLowerCase()); });
+  let semua = null, n = new Map();
+  const cari = () => $$('#tb tr[data-nm]').forEach((r) => { r.hidden = !r.dataset.nm.includes($('#q').value.trim().toLowerCase()); });
+  const gambar = () => {
+    if (!semua || !hd.siap() || !$('#tb') || $('#tb').contains(document.activeElement)) return; const ds = semua.filter((p) => !hd.gugur(p)), h = semua.length - ds.length; $('#gg').textContent = h ? `${h} peserta tidak ditampilkan karena tidak hadir.` : '';
+    $('#tb').innerHTML = ds.map((p, i) => { const v = n.get(p.id), sini = v && v.tid === t.id; return `<tr data-id="${esc(p.id)}" data-nm="${esc(p.nama.toLowerCase())}"><td>${i + 1}</td><td class="nm">${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><input type="number" inputmode="decimal" min="0" max="100" step="any" value="${sini ? v.skor : ''}" aria-label="Nilai ${esc(p.nama)}">${v && !sini ? '<small class="muted target">sudah ada nilai dari sesi lain</small>' : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">Belum ada peserta untuk tingkatan ini.</td></tr>'; cari();
+  };
+  const hd = pantauHadir(gambar), gagal = (e) => toast(pesanError(e), true);
+  sub(onSnapshot(rc('peserta'), (s) => { semua = s.docs.map(isi).filter((p) => t.sabuk.includes(p.sabuk)).sort(urutNama); gambar(); }, gagal));
+  sub(onSnapshot(rc('nilai'), (s) => { n = new Map(s.docs.map((x) => [x.id, x.data().tulis])); gambar(); }, gagal));
+  $('#q').oninput = cari;
   $('#tb').addEventListener('change', async (e) => {
     const i = e.target, v = i.value === '' ? null : Number(i.value); i.classList.remove('simpan', 'salah'); if (v !== null && !(v >= 0 && v <= 100)) { i.classList.add('salah'); toast('Isi angka 0 sampai 100.', true); return; }
     try { await setDoc(rd('nilai', i.closest('tr').dataset.id), { tulis: v === null ? null : { manual: true, skor: v, tid: t.id } }, { merge: true }); i.classList.add('simpan'); } catch (er) { i.classList.add('salah'); toast('Belum tersimpan. ' + pesanError(er), true); }

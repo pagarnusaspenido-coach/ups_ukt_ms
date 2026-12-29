@@ -1,7 +1,7 @@
 // Perhitungan nilai (tanpa Firebase dan tanpa DOM, sehingga bisa diuji dengan Node).
 export const TINGKATAN = ['Dasar', 'Putih', 'Kuning', 'Merah', 'Biru', 'Cokelat', 'Hitam I', 'Hitam II', 'Hitam III'];
 export const FISIK = [['pushup', 'Push up'], ['situp', 'Sit up'], ['backup', 'Back up'], ['squat', 'Squat jump'], ['roll', 'Roll'], ['lari', 'Lari (meter)']];
-export const TEKNIK = [['kuda', 'Kuda-kuda'], ['pukulan', 'Pukulan'], ['tendangan', 'Tendangan'], ['serangan', 'Teknik serangan'], ['bertahan', 'Teknik bertahan']];
+export const TEKNIK = [['kuda', 'Kuda-kuda'], ['pukulan', 'Pukulan'], ['tendangan', 'Tendangan'], ['serangan', 'Teknik serangan'], ['bertahan', 'Teknik bertahan'], ['jatuhan', 'Teknik jatuhan']];
 export const SENI = [['tunggal', 'Seni tunggal'], ['paket', 'Jurus paket']];
 export const KOMPONEN = [['fisik', 'Fisik'], ['teknik', 'Teknik'], ['tunggal', 'Seni tunggal'], ['paket', 'Jurus paket'], ['tulis', 'Tes tulis']];
 export const BIDANG = { fisik: 'fisik', teknik: 'teknik', seni: 'jurus' }; // nama kolom di dokumen nilai
@@ -10,19 +10,22 @@ export const BIDANG = { fisik: 'fisik', teknik: 'teknik', seni: 'jurus' }; // na
 const per = (f) => Object.fromEntries(TINGKATAN.map((s, i) => [s, f(i)]));
 export const TARGET_BAWAAN = {
   target: per((i) => ({ pushup: 20 + i * 4, situp: 25 + i * 4, backup: 25 + i * 4, squat: 25 + i * 4, roll: 5 + i * 2, lari: 800 + i * 100 })),
-  targetTeknik: per(() => Object.fromEntries(TEKNIK.map(([k]) => [k, 100]))),
+  // Kuda-kuda, pukulan, tendangan tetap mulai Putih; serangan dan bertahan naik 2, jatuhan naik 1 tiap sabuk.
+  targetTeknik: per((i) => ({ kuda: i ? 6 : 3, pukulan: i ? 10 : 7, tendangan: i ? 10 : 7, serangan: 1 + i * 2, bertahan: 1 + i * 2, jatuhan: 1 + i })),
   targetSeni: per((i) => ({ tunggal: [3, 7, 11][i] || 14, paket: 9 })),
   targetTulis: per(() => ({ benar: 20 })),
   targetKrp: per((i) => ({ benar: 200 + i * 5 })),
 };
 export const UJIAN_BAWAAN = {
-  nama: '', tanggal: '', lokasi: '', pendaftaran: true, lariAktif: false, krpAktif: false, batasKeluar: 3,
+  nama: '', tanggal: '', lokasi: '', pendaftaran: true, lariAktif: false, krpAktif: false, batasKeluar: 3, minSertifikat: 'B', nomorAkhir: 0,
   krp: { lajur: 20, detik: 30, perLajur: 12 }, bobot: { fisik: 20, teknik: 20, tunggal: 20, paket: 20, tulis: 20 }, ...TARGET_BAWAAN,
 };
 export function lengkapiUjian(u) {
   const h = { ...UJIAN_BAWAAN, ...u, krp: { ...UJIAN_BAWAAN.krp, ...(u.krp || {}) } };
   // Ujian yang dibuat dengan versi pertama masih memakai bobot "seni" dan "kraepelin".
   const b = u.bobot || {}; h.bobot = Object.fromEntries(KOMPONEN.map(([k]) => [k, b[k] ?? (['tunggal', 'paket'].includes(k) ? b.seni : undefined) ?? 20]));
+  // Target teknik versi lama (0-100, tanpa jatuhan) diganti target jumlah teknik yang baru.
+  const tk = u.targetTeknik; if (tk && !Object.values(tk).some((x) => x && x.jatuhan)) u = { ...u, targetTeknik: {} };
   for (const k of Object.keys(TARGET_BAWAAN)) h[k] = Object.fromEntries(TINGKATAN.map((s) => [s, { ...TARGET_BAWAAN[k][s], ...((u[k] || {})[s] || {}) }]));
   return h;
 }
@@ -89,8 +92,15 @@ export function peringkatRanting(daftar) {
   ds.forEach((r, i) => { r.rank = i > 0 && Math.abs(ds[i - 1].rata - r.rata) < 1e-9 ? ds[i - 1].rank : i + 1; });
   return ds;
 }
-// Gugur. Online: tidak memindai sampai sesi berakhir (sesi sebelum ia mendaftar tidak dihitung). Manual: ditandai Absen oleh panitia.
-export const cekGugur = (p, sesi, status, kini) => sesi.some((s) => s.sabuk.includes(p.sabuk) && (s.mode === 'manual' ? status(s.id) === 'absen' : s.selesaiMs < kini && s.selesaiMs > (p.daftarMs || 0) && status(s.id) !== 'present'));
+// Gugur: ditandai Absen, atau tidak tercatat hadir sampai sesi berakhir (sesi sebelum ia mendaftar tidak dihitung).
+export const cekGugur = (p, sesi, status, kini) => sesi.some((s) => s.sabuk.includes(p.sabuk) && (status(s.id) === 'absen' || (s.selesaiMs < kini && s.selesaiMs > (p.daftarMs || 0) && status(s.id) !== 'present')));
+
+// Alasan sertifikat belum bisa diunduh, atau '' bila sudah boleh.
+export const cukupPredikat = (k, min) => { const u = KATEGORI.map(([, a]) => a); return u.includes(k) && u.indexOf(k) <= u.indexOf(min); };
+export function halanganSertifikat(p, h, gugur, u) {
+  if (gugur) return 'Tidak hadir (gugur).'; if (!p.lunas) return 'Belum bayar.'; if (!h.lengkap) return 'Nilai belum lengkap.';
+  return cukupPredikat(h.kategori, u.minSertifikat) ? '' : `Predikat ${h.kategori} belum mencapai ${u.minSertifikat}. Remedi dahulu ke pelatih.`;
+}
 
 // ---------- tes tulis ----------
 export function nilaiTulis(jawaban, kunci) {

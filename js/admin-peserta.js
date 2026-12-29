@@ -1,5 +1,5 @@
 // Admin dan panitia: daftar peserta, biodata mengambang, tambah manual, impor Excel, akun, dan status bayar.
-import { F, S, $, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, urutNama, namaRanting, optRanting, TINGKATAN, tanya, galatHtml, modal, muatXlsx, gambarAman, tglPanjang, WA_OK, tglIso } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, urutNama, namaRanting, optRanting, TINGKATAN, tanya, muatUjian, galatHtml, modal, muatXlsx, gambarAman, tglPanjang, WA_OK, tglIso } from './state.js';
 import { nomorPeserta, unduhKartu } from './idcard.js';
 import { bioHtml, pasangBio, bacaBio, simpanPeserta } from './bio.js';
 import { buatAkunPeserta, loginRef, SANDI_PESERTA } from './akun.js';
@@ -9,18 +9,27 @@ export const optTingkat = (v = '', semua = 'Semua tingkatan') => `${semua ? `<op
 // Baris saringan yang dipakai di beberapa halaman admin.
 export const saringHtml = (tambahan = '') => `<div class="row saring"><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><select id="fr" aria-label="Ranting">${optRanting()}</select><select id="ft" aria-label="Tingkatan">${optTingkat('', 'Semua sabuk')}</select>${tambahan}</div>`;
 export const saring = (ds) => { const q = $('#q').value.trim().toLowerCase(), r = $('#fr').value, t = $('#ft').value; return ds.filter((p) => (!q || p.nama.toLowerCase().includes(q)) && (!r || p.ranting === r) && (!t || p.sabuk === t)); };
+// Nomor urut mengikuti waktu mendaftar. Selama belum ada yang bayar, nomor dihitung ulang sehingga selalu rapat.
+// Setelah ada yang bayar (ID card bisa dicetak), nomor tersimpan tetap: yang dihapus menjadi kosong, yang lain tidak bergeser.
+export function urutkanNomor(semua, akhir = 0) {
+  const waktu = (p) => (p.daftarPada ? p.daftarPada.toMillis() : 0), urut = [...semua].sort((a, b) => waktu(a) - waktu(b) || urutNama(a, b)), kunci = semua.length > 0 && (akhir > 0 || semua.some((p) => p.lunas));
+  if (!kunci) return { kunci, baru: [], daftar: urut.map((p, i) => ({ ...p, nomor: i + 1 })) };
+  let n = Math.max(akhir, ...urut.map((p) => p.nomor || 0)); const baru = [], daftar = urut.map((p) => { if (p.nomor) return p; const x = { ...p, nomor: ++n }; baru.push(x); return x; });
+  return { kunci, baru, daftar: daftar.sort((a, b) => a.nomor - b.nomor) };
+}
+async function simpanNomor(ds) { for (let i = 0; i < ds.length; i += 400) { const b = writeBatch(db); ds.slice(i, i + 400).forEach((p) => b.update(rd('peserta', p.id), { nomor: p.nomor })); await b.commit(); } }
 const tanpaAkun = (p) => p.asal === 'manual' && !p.uid;
 let membuat = false;
 
 export function adminPeserta() {
-  let ds = []; const adm = S.kedudukan === 'admin';
+  let ds = [], kunci = false; const adm = S.kedudukan === 'admin';
   kerangka(`${judul('Peserta', esc(S.ujian.nama))}<div class="card"><div class="aksi"><button id="tambah">Tambah peserta</button><button id="impor" class="alt">Impor dari Excel</button></div><div id="akun"></div></div>
     <div class="card">${saringHtml('<select id="fb" aria-label="Status bayar"><option value="">Semua pembayaran</option><option value="1">Sudah bayar</option><option value="0">Belum bayar</option></select>')}<p id="jml" class="muted"></p><div class="gulir"><table><thead><tr><th>No.</th><th>Nama</th><th>Ranting</th><th>Sabuk</th><th>Naik ke</th><th>Pembayaran</th><th></th></tr></thead><tbody id="tb"><tr><td colspan="7">Memuat...</td></tr></tbody></table></div></div>`, 'admin/peserta');
   const gambar = () => {
     if (!$('#tb')) return; const b = $('#fb').value, t = saring(ds).filter((p) => !b || p.lunas === (b === '1'));
     $('#jml').textContent = `${t.length} peserta, ${t.filter((p) => p.lunas).length} sudah bayar. Tekan nama untuk melihat biodata.`;
     $('#tb').innerHTML = t.map((p) => `<tr data-id="${esc(p.id)}"><td>${nomorPeserta(p)}</td><td><button class="tautan nm">${esc(p.nama)}</button></td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.sabuk)}</td><td>${esc(p.naikKe || '-')}</td>
-      <td><button class="kecil by ${p.lunas ? 'hijau' : 'alt'}">${p.lunas ? 'Sudah bayar' : 'Belum bayar'}</button></td><td><button class="kecil alt kt" ${p.lunas ? '' : 'disabled'}>ID card</button></td></tr>`).join('') || '<tr><td colspan="7">Belum ada peserta. Tambahkan manual, impor Excel, atau bagikan alamat situs ini.</td></tr>';
+      <td><button class="kecil by ${p.lunas ? 'hijau' : 'alt'}">${p.lunas ? 'Sudah bayar' : 'Belum bayar'}</button></td><td><div class="aksi"><button class="kecil alt kt" ${p.lunas ? '' : 'disabled'}>ID card</button>${adm ? '<button class="kecil bahaya hp">Hapus</button>' : ''}</div></td></tr>`).join('') || '<tr><td colspan="7">Belum ada peserta. Tambahkan manual, impor Excel, atau bagikan alamat situs ini.</td></tr>';
     const n = ds.filter(tanpaAkun).length; if (!membuat) $('#akun').innerHTML = n ? `<div class="ban mt">${n} peserta belum punya akun login. <button class="kecil" id="ba">Buat akunnya</button></div>` : '';
   };
   ['q', 'fr', 'ft', 'fb'].forEach((i) => $('#' + i).addEventListener('input', gambar));
@@ -29,15 +38,21 @@ export function adminPeserta() {
   $('#tb').addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return; const p = ds.find((x) => x.id === b.closest('tr').dataset.id); if (!p) return;
     try {
-      if (b.classList.contains('nm')) await dialogBio(p, adm);
+      if (b.classList.contains('nm')) await dialogBio(p, adm, ds);
       else if (b.classList.contains('by')) {
         if (p.lunas && !await tanya(`<h3>Ubah menjadi belum bayar?</h3><p>${esc(p.nama)} tidak bisa mengunduh ID card lagi. Nomor pesertanya tetap.</p>`, 'Ubah')) return; b.disabled = true;
-        // Nomor diberikan sekali saat pertama lunas dan tidak dipakai ulang.
-        await updateDoc(rd('peserta', p.id), { lunas: !p.lunas, nomor: p.nomor || Math.max(0, ...ds.map((x) => x.nomor || 0)) + 1 });
-      } else { b.disabled = true; const f = await getDoc(rd('peserta', p.id, 'bio', 'foto')); await unduhKartu(p, f.exists() ? f.data().foto : ''); b.disabled = false; }
+        // Pembayaran pertama mengunci nomor semua peserta sesuai urutan yang sedang tampil.
+        if (!p.lunas && !kunci) await simpanNomor(ds);
+        await updateDoc(rd('peserta', p.id), { lunas: !p.lunas });
+      } else if (b.classList.contains('hp')) await konfirmasiHapus(p, ds);
+      else { b.disabled = true; const f = await getDoc(rd('peserta', p.id, 'bio', 'foto')); await unduhKartu(p, f.exists() ? f.data().foto : ''); b.disabled = false; }
     } catch (er) { toast(pesanError(er), true); b.disabled = false; }
   });
-  sub(onSnapshot(rc('peserta'), (s) => { ds = s.docs.map(isi).sort(urutNama); gambar(); }, (e) => { $('#main').innerHTML = galatHtml(e); }));
+  sub(onSnapshot(rc('peserta'), async (s) => {
+    const h = urutkanNomor(s.docs.map(isi), S.ujian.nomorAkhir); ds = h.daftar; kunci = h.kunci; gambar();
+    // Peserta yang mendaftar setelah nomor dikunci langsung mendapat nomor berikutnya.
+    if (kunci && h.baru.length && !(s.metadata && s.metadata.hasPendingWrites)) { try { await muatUjian(); await simpanNomor(urutkanNomor(s.docs.map(isi), S.ujian.nomorAkhir).baru); } catch (e) { toast(pesanError(e), true); } }
+  }, (e) => { $('#main').innerHTML = galatHtml(e); }));
 }
 
 const infoAkun = (l) => `<dl class="data"><dt>Nama login</dt><dd>${esc(l)}</dd><dt>Kata sandi</dt><dd>${SANDI_PESERTA}</dd></dl>`;
@@ -64,7 +79,7 @@ function dialogTambah() {
     } catch (er) { toast(pesanError(er), true); b.disabled = false; }
   };
 }
-async function dialogBio(p, adm) {
+async function dialogBio(p, adm, ds) {
   const [bd, bf] = await Promise.all([getDoc(rd('peserta', p.id, 'bio', 'data')), getDoc(rd('peserta', p.id, 'bio', 'foto'))]), d = bd.exists() ? bd.data() : {}, foto = bf.exists() ? bf.data().foto : '';
   const m = modal(`<h2>${esc(p.nama)}</h2><div class="profil">${gambarAman(foto) ? `<img class="foto" src="${gambarAman(foto)}" alt="Foto ${esc(p.nama)}">` : '<div class="foto kosong">Belum ada foto</div>'}
     <dl class="data"><dt>Nomor</dt><dd>${nomorPeserta(p)}</dd><dt>Lahir</dt><dd>${esc([d.tempatLahir, d.tglLahir ? tglPanjang(d.tglLahir) : ''].filter(Boolean).join(', ') || '-')}</dd><dt>WhatsApp</dt><dd>${esc(d.noWa || '-')}</dd><dt>Alamat</dt><dd>${esc(d.alamat || '-')}</dd><dt>Ranting</dt><dd>${esc(namaRanting(p.ranting))}</dd><dt>Sabuk sekarang</dt><dd>${esc(p.sabuk)}</dd><dt>Naik ke</dt><dd>${esc(p.naikKe || '-')}</dd><dt>Akun</dt><dd>${p.login ? `Nama login: ${esc(p.login)}` : p.asal === 'manual' ? 'Belum dibuat' : `Akun ${esc(S.web.namaTim)}`}</dd></dl></div>
@@ -75,14 +90,21 @@ async function dialogBio(p, adm) {
     try { await buatAkunPeserta(p); toast('Akun diatur ulang.'); m.tutup(); } catch (e) { toast(pesanError(e), true); }
   };
   if (adm) $('#bh', m.kotak).onclick = async () => {
-    if (!await tanya(`<h3>Hapus ${esc(p.nama)} dari ujian?</h3><p>Biodata, kehadiran, jawaban, dan nilainya di ujian ini dihapus. Akun MS CLUB tidak ikut terhapus.</p>`, 'Hapus peserta', 'bahaya')) return;
-    try { await hapusPeserta(p); m.tutup(); toast('Peserta dihapus.'); } catch (e) { toast(pesanError(e), true); }
+    try { if (await konfirmasiHapus(p, ds)) m.tutup(); } catch (e) { toast(pesanError(e), true); }
   };
+}
+async function konfirmasiHapus(p, ds) {
+  const kunci = S.ujian.nomorAkhir > 0 || ds.some((x) => x.lunas), sisa = ds.length - 1;
+  if (!await tanya(`<h3>Hapus ${esc(p.nama)}?</h3><p>Biodata, kehadiran, jawaban, dan nilainya di ujian ini dihapus dan tidak bisa dikembalikan. ${sisa === 0 ? 'Ini peserta terakhir, jadi nomor dimulai lagi dari 001.' : kunci ? `Nomor ${nomorPeserta(p)} dikosongkan, nomor peserta lain tidak berubah.` : 'Nomor peserta di bawahnya naik.'} Akun MS CLUB tidak ikut terhapus.</p>`, 'Hapus peserta', 'bahaya')) return false;
+  // Nomor terbesar dicatat supaya nomor yang sudah dihapus tidak dipakai orang lain.
+  const akhir = sisa === 0 ? 0 : kunci ? Math.max(S.ujian.nomorAkhir || 0, ...ds.map((x) => x.nomor || 0)) : 0;
+  if (akhir !== (S.ujian.nomorAkhir || 0) && sisa > 0) await updateDoc(doc(db, 'ujian', S.pid), { nomorAkhir: akhir });
+  await hapusPeserta(p); if (sisa === 0) await updateDoc(doc(db, 'ujian', S.pid), { nomorAkhir: 0 }); S.ujian.nomorAkhir = akhir; toast('Peserta dihapus.'); return true;
 }
 async function hapusPeserta(p) { // semua jejak peserta di ujian ini
   const [ab, ts] = await Promise.all([getDocs(rc('absensi')), getDocs(rc('tes'))]), b = writeBatch(db), h = (...x) => b.delete(rd(...x));
   ab.docs.forEach((s) => h('absensi', s.id, 'hadir', p.id)); ts.docs.forEach((t) => { h('tes', t.id, 'pengerjaan', p.id); h('tes', t.id, 'esai', p.id); });
-  h('nilai', p.id); h('analisa', p.id); h('peserta', p.id, 'bio', 'data'); h('peserta', p.id, 'bio', 'foto'); if (p.uid) h('akun', p.uid); if (p.login) { b.delete(await loginRef(p.login)); } h('peserta', p.id); await b.commit();
+  h('nilai', p.id); h('analisa', p.id); h('peserta', p.id, 'bio', 'data'); h('peserta', p.id, 'bio', 'foto'); if (p.uid) h('akun', p.uid); if (p.login) { b.delete(await loginRef(p.login)); } if (p.asal && p.asal !== 'ms') b.delete(doc(db, 'users', p.uid || p.id)); h('peserta', p.id); await b.commit();
 }
 function dialogUbah(p, d, foto) {
   const m = modal(`<h2>Ubah data peserta</h2><form id="fu1" novalidate>${bioHtml({ ...p, ...d })}<div class="aksi"><button type="submit">Simpan</button><button type="button" class="alt" id="tu">Batal</button></div></form>`, { lebar: 720 }), f = pasangBio(foto); $('#tu', m.kotak).onclick = m.tutup;
