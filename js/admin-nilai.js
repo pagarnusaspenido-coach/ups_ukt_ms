@@ -19,7 +19,10 @@ export function adminNilai(k) {
     if (!ps || !nl || !hd.siap() || !$('#tb')) return; const ikut = ps.filter((p) => !hd.gugur(p)), n0 = ps.length - ikut.length; $('#gg').textContent = n0 ? `${n0} peserta tidak ditampilkan karena tidak hadir.` : '';
     $('#tb').innerHTML = saring(ikut).map((p) => { const n = (nl.get(p.id) || {})[kb] || {}; return `<tr data-id="${esc(p.id)}"><td class="nm">${esc(p.nama)}<div class="muted">${esc(namaRanting(p.ranting))} · naik ke ${esc(tingkatUji(p))}${p.lunas ? '' : ' · belum bayar'}</div></td>${item.map(([id, t]) => `<td><input type="number" inputmode="decimal" min="0" max="${batasIsi(k, id)}" step="any" data-k="${id}" class="${beres.has(`${p.id}|${id}`) ? 'simpan' : ''}" value="${n[id] ?? ''}" aria-label="${t} ${esc(p.nama)}"><small class="muted target">target ${targetItem(S.ujian, tingkatUji(p), k, id)}</small></td>`).join('')}<td class="angka na"><b>${nilaiBaris(p)}</b></td></tr>`; }).join('') || `<tr><td colspan="${item.length + 2}">Tidak ada peserta.</td></tr>`;
   };
-  const aman = () => { if ($('#tb') && !$('#tb').contains(document.activeElement)) gambar(); }; // tidak menggambar ulang saat admin mengetik
+  const aman = () => { // saat admin mengetik, tabel tidak digambar ulang; hanya kolom Nilai yang disegarkan
+    const tb = $('#tb'); if (!tb) return; if (!tb.contains(document.activeElement)) { gambar(); return; }
+    if (ps && nl) tb.querySelectorAll('tr[data-id]').forEach((tr) => { const p = ps.find((x) => x.id === tr.dataset.id); if (p) $('.na b', tr).textContent = nilaiBaris(p); });
+  };
   const hd = pantauHadir(aman);
   ['q', 'fr', 'ft'].forEach((i) => $('#' + i).addEventListener('input', gambar));
   $('#tb').addEventListener('change', async (e) => {

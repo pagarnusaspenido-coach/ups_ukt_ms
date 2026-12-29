@@ -46,8 +46,11 @@ const jepit = (x) => Math.max(0, Math.min(100, x));
 const angka = (x) => typeof x === 'number' && Number.isFinite(x);
 // Semua hasil dihitung dengan cara yang sama: hasil dibagi target, dikali 100, paling tinggi 100.
 export const skorItem = (u, sabuk, k, id, hasil) => { if (!angka(hasil)) return null; const t = targetItem(u, sabuk, k, id); return t > 0 ? jepit(hasil / t * 100) : 0; };
+// Tes tulis manual diisi jumlah jawaban benar. Isian versi lama (kolom skor) dibaca sebagai jumlah benar juga.
+export const targetTulis = (u, sabuk) => Number(((u.targetTulis || {})[sabuk] || {}).benar) || 20;
+export const benarManual = (t) => t.benar ?? t.skor;
 export function skorTulis(u, sabuk, t) {
-  if (!t) return null; if (t.manual) return angka(t.skor) ? jepit(t.skor) : null; if (!angka(t.benar) || !t.total) return null;
+  if (!t) return null; if (t.manual) return angka(benarManual(t)) ? jepit(benarManual(t) / targetTulis(u, sabuk) * 100) : null; if (!angka(t.benar) || !t.total) return null;
   const target = Math.min(Number(((u.targetTulis || {})[sabuk] || {}).benar) || t.total, t.total); // target tidak lebih besar dari jumlah soal sesi
   return jepit(t.benar / target * 100);
 }

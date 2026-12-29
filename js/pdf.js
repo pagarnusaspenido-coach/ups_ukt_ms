@@ -1,5 +1,5 @@
 // Unduhan PDF: rekap global (admin) dan hasil per peserta.
-import { S, muatSkrip, namaRanting, tglPanjang, hariIni, KOMPONEN, itemKomponen, targetItem, KATEGORI, tingkatUji } from './state.js';
+import { S, muatSkrip, namaRanting, tglPanjang, hariIni, KOMPONEN, itemKomponen, targetItem, KATEGORI, tingkatUji, targetTulis, benarManual } from './state.js';
 import { nomorPeserta, namaBerkas } from './idcard.js';
 
 export const d1 = (x) => (x == null ? '-' : Number(x).toFixed(1).replace('.', ','));
@@ -34,7 +34,7 @@ export async function pdfPeserta(p, n, h, gugur) {
   const baris = [], j = n.jurus || {};
   for (const [k, nama] of KOMPONEN) {
     let r = '-';
-    if (k === 'tulis') r = !n.tulis ? '-' : n.tulis.manual ? 'Dinilai langsung oleh penguji' : `${n.tulis.benar} benar dari ${n.tulis.total} soal`;
+    if (k === 'tulis') r = !n.tulis ? '-' : n.tulis.manual ? `${benarManual(n.tulis)} benar (target ${targetTulis(S.ujian, tingkatUji(p))})` : `${n.tulis.benar} benar dari ${n.tulis.total} soal`;
     else if (k === 'tunggal' || k === 'paket') r = j[k] == null ? '-' : `${j[k]} jurus dari target ${targetItem(S.ujian, tingkatUji(p), 'seni', k)}`;
     else r = itemKomponen(S.ujian, k).map(([id, t]) => `${t}: ${(n[k] || {})[id] ?? '-'} (target ${targetItem(S.ujian, tingkatUji(p), k, id)})`).join('\n');
     baris.push([nama, r, d1(h[k].nilai)]);

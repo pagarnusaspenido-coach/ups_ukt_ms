@@ -1,5 +1,5 @@
 // Peserta: profil + ID card, serta nilai dan rekap miliknya sendiri.
-import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, isi, namaRanting, tglPanjang, gambarAman, galatHtml, KOMPONEN, itemKomponen, skorItem, targetItem, lencanaKat, hitungNilai, halanganSertifikat, muatUjian, tingkatUji } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, isi, namaRanting, tglPanjang, gambarAman, galatHtml, KOMPONEN, itemKomponen, skorItem, targetItem, lencanaKat, hitungNilai, halanganSertifikat, muatUjian, tingkatUji, targetTulis, benarManual } from './state.js';
 import { unduhKartu, nomorPeserta } from './idcard.js';
 import { pdfPeserta, d1 } from './pdf.js';
 import { dialogSandi } from './halaman-auth.js';
@@ -36,7 +36,7 @@ export async function halamanNilaiSaya() {
     const p = S.peserta, u = S.ujian, n = ns.exists() ? ns.data() : {}, h = hitungNilai(n, u, tingkatUji(p));
     const hal = halanganSertifikat(p, h, gugur, u);
     const j = n.jurus || {}, brs = (t, v, nilai) => `<tr><td>${t}</td><td class="angka">${v}</td><td class="angka">${d1(nilai)}</td></tr>`;
-    const rinci = (k) => (k === 'tulis' ? (n.tulis ? brs(n.tulis.manual ? 'Dinilai penguji' : 'Jawaban benar', n.tulis.manual ? '-' : `${n.tulis.benar} dari ${n.tulis.total}`, h.tulis.nilai) : '')
+    const rinci = (k) => (k === 'tulis' ? (n.tulis ? brs('Jawaban benar', n.tulis.manual ? `${benarManual(n.tulis)} / ${targetTulis(u, tingkatUji(p))}` : `${n.tulis.benar} dari ${n.tulis.total}`, h.tulis.nilai) : '')
       : k === 'tunggal' || k === 'paket' ? (j[k] == null ? '' : brs('Jurus benar', `${j[k]} dari target ${targetItem(u, tingkatUji(p), 'seni', k)}`, h[k].nilai))
         : itemKomponen(u, k).map(([id, t]) => { const v = (n[k] || {})[id]; return brs(t, `${v ?? '-'} / ${targetItem(u, tingkatUji(p), k, id)}`, skorItem(u, tingkatUji(p), k, id, v)); }).join(''));
     $('#main').innerHTML = `${judul('Nilai dan rekap', 'Nilai diisi panitia dan hanya bisa dilihat di sini.')}
