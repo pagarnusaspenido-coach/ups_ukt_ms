@@ -2,7 +2,8 @@
 import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, muatUjian, KOMPONEN, FISIK, TEKNIK, SENI, TINGKATAN, UJIAN_BAWAAN, tanya, kompresGambar, gambarAman, unduhTeks, urutNama } from './state.js';
 import { mulaiPantau, sinkronJam } from './admin-tes.js';
 import { muatSertifikat } from './sertifikat.js';
-import { muatKartu, gambarKartu, templatContoh, bacaTemplat } from './idcard.js';
+import { muatKartu, gambarKartu, templatContoh, bacaTemplat, UKURAN_KARTU, latarKartu, tataSekarang, dataKartu, jumlahLogo } from './idcard.js';
+import { bagianPosisi, unduhPanduan } from './tata.js';
 import { aturSertifikat } from './admin-sertifikat.js';
 import { buatAkunPanitia, loginRef } from './akun.js';
 
@@ -67,18 +68,20 @@ async function kartu() {
   $('#isi').innerHTML = `<div class="grid g2"><form id="fa" class="card"><h2>Logo</h2><label class="centang"><input type="checkbox" id="lm" ${k.logoMs ? 'checked' : ''}> Tampilkan logo ${esc(S.web.namaTim)}</label><p class="muted">Paling banyak 3 logo di kartu, termasuk logo ${esc(S.web.namaTim)}.</p><div id="dl" class="aksi"></div><label for="lf">Tambah logo lain (PNG/JPG)</label><input id="lf" type="file" accept="image/png,image/jpeg">
       <h2 class="mt">Desain</h2><p id="ds"></p><label for="tf">Unggah desain (SVG, PNG, atau JPG)</label><input id="tf" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg"><label class="centang" id="tpw"><input type="checkbox" id="tp" ${k.teksPutih === false ? '' : 'checked'}> Judul di bagian atas berwarna putih</label><button type="button" class="alt" id="bw">Pakai desain bawaan</button><hr><button type="submit">Simpan desain</button></form>
     <div class="card tengah"><h2>Pratinjau</h2><div id="pv" class="kartu-pv"></div></div></div>
+    <div class="card" id="ps"></div>
     <div class="card"><h2>Contoh untuk desainer</h2><div class="aksi"><button type="button" class="alt" id="cs">Unduh contoh SVG</button><button type="button" class="alt" id="cp">Unduh panduan PNG</button></div>
-      <p><b>SVG</b> (CorelDRAW, Illustrator, Figma, Inkscape): tempat setiap isian bebas dipindah. Pertahankan dua hal ini:</p><ul><li>Kotak dengan nama objek <code>FOTO</code>, <code>LOGO1</code>, <code>LOGO2</code>, <code>LOGO3</code>. Sistem mengganti kotaknya dengan foto dan logo.</li><li>Tulisan <code>{{NAMA}}</code>, <code>{{NOMOR}}</code>, <code>{{RANTING}}</code>, <code>{{SABUK}}</code>, <code>{{NAIK_KE}}</code>, <code>{{UJIAN}}</code>, <code>{{TANGGAL}}</code>, <code>{{LOKASI}}</code>. Jangan diubah menjadi kurva/outline.</li></ul>
-      <p><b>PNG/JPG</b> (Canva, Photoshop): buat gambar latar 1063 x 1535 piksel (9 x 13 cm) dan kosongkan tempat yang ditandai di panduan. Posisi isiannya tetap.</p></div>`;
+      <p><b>SVG</b> (CorelDRAW, Illustrator, Figma, Inkscape): tempat setiap isian bebas dipindah. Pertahankan dua hal ini:</p><ul><li>Kotak dengan nama objek <code>FOTO</code>, <code>LOGO1</code>, <code>LOGO2</code>, <code>LOGO3</code>. Sistem mengganti kotaknya dengan foto dan logo. Tulisan FOTO dan LOGO di atas kotak hilang sendiri.</li><li>Tulisan <code>{{NAMA}}</code>, <code>{{NOMOR}}</code>, <code>{{RANTING}}</code>, <code>{{SABUK}}</code>, <code>{{NAIK_KE}}</code>, <code>{{UJIAN}}</code>, <code>{{TANGGAL}}</code>, <code>{{LOKASI}}</code>. Jangan diubah menjadi kurva/outline.</li></ul>
+      <p><b>PNG/JPG</b> (Canva, Photoshop): buat gambar latar 1063 x 1535 piksel (9 x 13 cm) tanpa foto dan tulisan yang berubah. Setelah diunggah, atur letak foto, logo, dan tulisannya di bagian Atur posisi. Yang sudah ada di gambar bisa disembunyikan.</p></div>`;
   const contoh = { nama: 'Nama Lengkap Peserta', nomor: 1, ranting: (S.ranting[0] || {}).id || 'Nama Ranting', sabuk: 'Dasar', naikKe: 'Putih' };
-  const gambar = async () => {
-    const mx = k.logoMs ? 2 : 3; if (k.logo.length > mx) k.logo = k.logo.slice(0, mx); $('#dl').innerHTML = k.logo.map((l, i) => `<span class="logo-kecil"><img src="${gambarAman(l)}" alt="Logo ${i + 1}"><button type="button" class="kecil alt" data-hl="${i}">Hapus</button></span>`).join(''); $('#lf').disabled = k.logo.length >= mx;
-    $('#ds').textContent = k.templat ? 'Memakai templat SVG yang diunggah.' : k.latar ? 'Memakai gambar latar yang diunggah.' : 'Memakai desain bawaan.'; $('#tpw').hidden = !k.latar;
-    try { const c = await gambarKartu(contoh, '', k); $('#pv').replaceChildren(c); } catch (e) { $('#pv').innerHTML = `<div class="ban err">Pratinjau gagal. ${esc(pesanError(e))}</div>`; }
+  let urut = 0; const gambar = async () => {
+    const u = ++urut, mx = k.logoMs ? 2 : 3; if (k.logo.length > mx) k.logo = k.logo.slice(0, mx); $('#dl').innerHTML = k.logo.map((l, i) => `<span class="logo-kecil"><img src="${gambarAman(l)}" alt="Logo ${i + 1}"><button type="button" class="kecil alt" data-hl="${i}">Hapus</button></span>`).join(''); $('#lf').disabled = k.logo.length >= mx;
+    $('#ds').textContent = k.templat ? 'Memakai templat SVG yang diunggah.' : k.latar ? 'Memakai gambar latar yang diunggah.' : 'Memakai desain bawaan.'; $('#tpw').hidden = !k.latar || !!k.tata;
+    try { const c = await gambarKartu(contoh, '', k); if (u !== urut || !$('#pv')) return; $('#pv').replaceChildren(c); } catch (e) { $('#pv').innerHTML = `<div class="ban err">Pratinjau gagal. ${esc(pesanError(e))}</div>`; }
   };
-  $('#lm').onchange = () => { k.logoMs = $('#lm').checked; gambar(); }; $('#tp').onchange = () => { k.teksPutih = $('#tp').checked; gambar(); }; $('#bw').onclick = () => { k.templat = ''; k.latar = ''; gambar(); };
-  $('#dl').onclick = (e) => { if (e.target.dataset.hl) { k.logo.splice(Number(e.target.dataset.hl), 1); gambar(); } };
-  $('#lf').onchange = async () => { try { k.logo.push(await kompresGambar($('#lf').files[0], { maxDim: 300, maksChar: 80000, png: true })); gambar(); } catch (e) { toast(e.message, true); } $('#lf').value = ''; };
+  let ps = null; const ulang = () => { if (ps && !k.tata) ps.buka(); else if (ps) ps.segar(); return gambar(); };
+  $('#lm').onchange = () => { k.logoMs = $('#lm').checked; ulang(); }; $('#tp').onchange = () => { k.teksPutih = $('#tp').checked; ulang(); }; $('#bw').onclick = () => { k.templat = ''; k.latar = ''; k.tata = null; ps.buka(); gambar(); };
+  $('#dl').onclick = (e) => { if (e.target.dataset.hl) { k.logo.splice(Number(e.target.dataset.hl), 1); ulang(); } };
+  $('#lf').onchange = async () => { try { k.logo.push(await kompresGambar($('#lf').files[0], { maxDim: 300, maksChar: 80000, png: true })); ulang(); } catch (e) { toast(e.message, true); } $('#lf').value = ''; };
   $('#tf').onchange = async () => {
     const f = $('#tf').files[0]; if (!f) return;
     try {
@@ -86,13 +89,14 @@ async function kartu() {
         const t = await f.text(), s = bacaTemplat(t), kurang = []; if (!/\{\{\s*NAMA\s*\}\}/i.test(s.textContent)) kurang.push('tulisan {{NAMA}}'); if (![...s.querySelectorAll('[id]')].some((x) => /^foto/i.test(x.id))) kurang.push('kotak bernama FOTO');
         const bersih = new XMLSerializer().serializeToString(s); if (bersih.length > 550000) throw new Error('Berkas SVG terlalu besar (maksimal sekitar 550 KB). Kecilkan gambar di dalamnya.'); k.templat = bersih; k.latar = ''; if (kurang.length) toast(`Desain terpasang, tetapi ${kurang.join(' dan ')} tidak ditemukan.`, true);
       } else { k.latar = await kompresGambar(f, { maxDim: 1535, maksChar: 550000 }); k.templat = ''; }
-      await gambar();
+      ps.buka(); await gambar();
     } catch (e) { toast(pesanError(e), true); } $('#tf').value = '';
   };
-  $('#cs').onclick = () => unduhTeks('Contoh-ID-Card.svg', templatContoh(3), 'image/svg+xml');
-  $('#cp').onclick = async () => { const i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(templatContoh(3)); await i.decode(); const c = document.createElement('canvas'); c.width = 1063; c.height = 1535; const g = c.getContext('2d'); g.drawImage(i, 0, 0, 1063, 1535); g.fillStyle = '#0b1f3a'; g.font = '700 34px Arial'; g.textAlign = 'center'; g.fillText('FOTO', 531, 690); ['LOGO 1', 'LOGO 2', 'LOGO 3'].forEach((t, n) => { g.font = '700 24px Arial'; g.fillText(t, (315 + 136 * n - 1) * 1063 / 900, 114); }); const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'Panduan-ID-Card.png'; a.click(); };
-  saat('#fa', async () => { await setDoc(rd('kartu', 'desain'), { templat: k.templat, latar: k.latar, logoMs: k.logoMs, logo: k.logo, teksPutih: k.teksPutih !== false }); toast('Desain ID card tersimpan.'); });
-  gambar();
+  $('#cs').onclick = () => unduhTeks('Contoh-ID-Card.svg', templatContoh(), 'image/svg+xml');
+  $('#cp').onclick = () => unduhPanduan(templatContoh(), 1063, 1535, 'Panduan-ID-Card.png');
+  saat('#fa', async () => { await setDoc(rd('kartu', 'desain'), { templat: k.templat, latar: k.latar, logoMs: k.logoMs, logo: k.logo, teksPutih: k.teksPutih !== false, tata: k.tata || null }); toast('Desain ID card tersimpan.'); });
+  await gambar(); if (!$('#ps')) return;
+  ps = bagianPosisi($('#ps'), k, { ukuran: UKURAN_KARTU, latar: latarKartu, tata: tataSekarang, data: () => dataKartu(contoh), jumlahLogo, saatUbah: gambar });
 }
 
 // ---------- akun panitia ----------
