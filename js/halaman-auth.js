@@ -57,11 +57,9 @@ export async function halamanDaftarUjian() {
       <div class="profil">${gambarAman(p.foto) ? `<img class="foto" src="${gambarAman(p.foto)}" alt="Foto ${esc(a.nama)}">` : ''}<dl class="data"><dt>Nama</dt><dd>${esc(d.nama)}</dd><dt>Lahir</dt><dd>${esc([d.tempatLahir, d.tglLahir ? tglPanjang(d.tglLahir) : ''].filter(Boolean).join(', ') || '-')}</dd><dt>WhatsApp</dt><dd>${esc(d.noWa || '-')}</dd><dt>Alamat</dt><dd>${esc(d.alamat || '-')}</dd><dt>Ranting</dt><dd>${esc(namaRanting(d.ranting))}</dd><dt>Sabuk sekarang</dt><dd id="d_sabuk"></dd><dt>Naik ke</dt><dd id="d_naik"></dd></dl></div>
       <form id="fu" novalidate>${isian('tempatLahir', 'Tempat lahir', 'maxlength="60"')}${isian('tglLahir', 'Tanggal lahir', 'type="date"')}${isian('noWa', 'No. WhatsApp', 'inputmode="tel" maxlength="20"')}${isian('alamat', 'Alamat', 'maxlength="200"')}
         ${asal ? '' : `<label for="t_sabuk">Sabuk sekarang</label><select id="t_sabuk"><option value="">-- pilih --</option>${optSabukKini()}</select>`}
-        ${!lama && asal === 'Dasar' ? '<label class="centang"><input type="checkbox" id="t_pemula"> Saya belum punya sabuk (ikut ujian pengambilan sabuk Dasar)</label>' : ''}
         <button type="submit" class="penuh">${lama ? 'Simpan' : 'Daftar ujian'}</button></form>${lama ? '' : '<p class="muted">Nama Anda baru masuk daftar peserta setelah tombol ini ditekan. Bila data di atas keliru, hubungi panitia.</p><p class="tengah"><a href="#/keluar">Tidak ikut, keluar</a></p>'}</div></div>`;
     const tampil = () => { $('#d_sabuk').textContent = d.sabuk === PEMULA ? 'Pemula (belum bersabuk)' : d.sabuk || '-'; $('#d_naik').textContent = tingkatBerikut(d.sabuk) || '-'; }; tampil();
     if ($('#t_sabuk')) $('#t_sabuk').onchange = () => { d.sabuk = $('#t_sabuk').value; tampil(); };
-    if ($('#t_pemula')) $('#t_pemula').onchange = () => { d.sabuk = $('#t_pemula').checked ? PEMULA : asal; tampil(); };
     $('#fu').addEventListener('submit', async (e) => {
       e.preventDefault(); const b = $('#fu button');
       ['tempatLahir', 'tglLahir', 'noWa', 'alamat'].forEach((k) => { const el = $('#t_' + k); if (el) d[k] = el.value.trim(); });
