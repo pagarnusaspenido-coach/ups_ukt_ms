@@ -1,0 +1,14 @@
+// Sambungan ke Firebase. Proyeknya sama dengan MS CLUB sehingga akun dan data atlet langsung terbaca.
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js';
+import { getAuth } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getFirestore } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { firebaseConfig, appCheckSiteKey } from './firebase-config.js';
+
+export const app = initializeApp(firebaseConfig);
+if (appCheckSiteKey) initializeAppCheck(app, { provider: new ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+
+export * from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+export * from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
