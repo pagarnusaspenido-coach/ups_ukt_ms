@@ -548,6 +548,8 @@ service cloud.firestore {
       function idSaya() { return adaAkun() ? get(/databases/$(database)/documents/ujian/$(pid)/akun/$(request.auth.uid)).data.peserta : request.auth.uid; }
       function milik(id) { return masuk() && idSaya() == id; }
       function terdaftar() { return masuk() && exists(/databases/$(database)/documents/ujian/$(pid)/peserta/$(idSaya())); }
+      // Soal, sesi, dan target mengikuti tingkatan tujuan ("naik ke").
+      function tingkatUji() { return pesertaSaya().get('naikKe', ''); }
       function pesertaSaya() { return get(/databases/$(database)/documents/ujian/$(pid)/peserta/$(idSaya())).data; }
 
       match /akun/{uid} {
@@ -568,7 +570,8 @@ service cloud.firestore {
           && request.resource.data.daftarPada == request.time
           && ((adaAtlet(uid) && statusAtlet(uid) in ['pending', 'aktif', 'nonaktif'] && request.resource.data.asal == 'ms'
               && request.resource.data.nama == dataAtlet(uid).nama && request.resource.data.ranting == dataAtlet(uid).ranting
-              && (request.resource.data.sabuk == dataAtlet(uid).get('sabuk', '') || dataAtlet(uid).get('sabuk', '') == ''))
+              && (request.resource.data.sabuk == dataAtlet(uid).get('sabuk', '') || dataAtlet(uid).get('sabuk', '') == ''
+                || (request.resource.data.sabuk == 'Pemula' && dataAtlet(uid).get('sabuk', '') == 'Dasar')))
             || (!adaAtlet(uid) && request.resource.data.asal == 'mandiri'
               && exists(/databases/$(database)/documents/ranting/$(request.resource.data.ranting)))));
         // Peserta hanya bisa mengisi "naik ke" satu kali bila masih kosong.
@@ -626,7 +629,7 @@ service cloud.firestore {
             && request.resource.data.oleh == 'peserta' && request.resource.data.status == 'present'
             && sesiHadir().get('mode', 'online') == 'online'
             && request.resource.data.waktu == request.time
-            && pesertaSaya().sabuk in sesiHadir().sabuk
+            && tingkatUji() in sesiHadir().sabuk
             && request.time >= sesiHadir().mulai && request.time <= sesiHadir().selesai
             && request.resource.data.kode in [kodeHadir().kode, kodeHadir().lama]
             && request.time <= kodeHadir().sampai);
@@ -645,7 +648,7 @@ service cloud.firestore {
         match /kunci/{sabuk} { allow read, write: if admin(); }
         // Soal per tingkatan: hanya terbuka saat peserta sedang mengerjakan, dan hanya untuk tingkatannya sendiri.
         match /paket/{sabuk} {
-          allow read: if admin() || (terdaftar() && pesertaSaya().sabuk == sabuk && kerjaSaya().status == 'berjalan');
+          allow read: if admin() || (terdaftar() && tingkatUji() == sabuk && kerjaSaya().status == 'berjalan');
           allow write: if admin();
         }
         // Lembar kerja. status: berjalan -> terkunci/dihentikan/selesai (peserta); terkunci -> diizinkan (hanya admin) -> berjalan.
@@ -655,7 +658,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['nama', 'ranting', 'sabuk', 'status', 'jawaban', 'keluar', 'tambahan', 'mulaiPada', 'diperbarui'])
             && request.resource.data.nama == pesertaSaya().nama
             && request.resource.data.ranting == pesertaSaya().ranting
-            && request.resource.data.sabuk == pesertaSaya().sabuk
+            && request.resource.data.sabuk == tingkatUji()
             && request.resource.data.sabuk in dataTes().sabuk && dataTes().get('mode', 'online') == 'online'
             && request.resource.data.status == 'berjalan'
             && request.resource.data.keluar == 0 && request.resource.data.tambahan == 0
