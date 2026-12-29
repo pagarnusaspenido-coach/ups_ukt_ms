@@ -1,10 +1,10 @@
 // Kehadiran: menentukan peserta gugur. Dipakai semua halaman penilaian dan halaman peserta.
-import { F, S, rd, rc, isi, sub, kini, toast, pesanError, cekGugur } from './state.js';
+import { F, S, rd, rc, isi, sub, kini, toast, pesanError, cekGugur, tingkatUji } from './state.js';
 
 const { getDoc, getDocs, onSnapshot } = F;
 export const status = (h) => (h ? h.status || 'present' : null);
 const bentuk = (d) => { const s = isi(d); return { ...s, selesaiMs: s.selesai.toMillis() }; };
-const data = (p) => ({ sabuk: p.sabuk, daftarMs: p.daftarPada ? p.daftarPada.toMillis() : 0 });
+const data = (p) => ({ sabuk: tingkatUji(p), daftarMs: p.daftarPada ? p.daftarPada.toMillis() : 0 });
 
 // Admin: mengikuti absensi secara langsung. Mengembalikan fungsi gugur(peserta); saatBerubah dipanggil bila ada perubahan.
 export function pantauHadir(saatBerubah) {

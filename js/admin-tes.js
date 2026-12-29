@@ -1,5 +1,5 @@
 // Admin: bank soal, sesi tes tulis/Kraepelin, pemantauan peserta terkunci, dan penilaian otomatis.
-import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, urutNama, namaRanting, rentang, kini, setJam, tanya, muatXlsx, galatHtml, lencanaKunci, TINGKATAN, nilaiTulis, nilaiKraepelin } from './state.js';
+import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, urutNama, namaRanting, rentang, kini, setJam, tanya, muatXlsx, galatHtml, lencanaKunci, TINGKATAN, nilaiTulis, nilaiKraepelin, tingkatUji } from './state.js';
 import { centangTingkat, bacaTingkat, isianWaktu, bacaWaktu, hapusIsi } from './admin-absensi.js';
 import { optTingkat } from './admin-peserta.js';
 import { labelStatus, menit } from './peserta-tes.js';
@@ -75,7 +75,7 @@ const tabTulis = (a) => `<div class="tab"><a href="#/admin/tulis" class="${a ===
 function panelTerkunci(tipe, tid) {
   const el = $('#kunci'); if (!el) return; const ds = [];
   P.kerja.forEach((m, id) => { const t = P.tes.get(id); if (t && t.tipe === tipe && (!tid || tid === id)) m.forEach((k, uid) => { if (k.status === 'terkunci') ds.push({ t, k, uid }); }); });
-  el.innerHTML = ds.length ? `<div class="card peringatan" role="alert"><h2>Keluar dari halaman tes (${ds.length})</h2>${ds.map(({ t, k, uid }) => `<div class="baris butir"><div><b>${esc(k.nama)}</b><div class="muted">${esc(namaRanting(k.ranting))} · ${esc(k.sabuk)} · ${esc(t.nama)} · keluar ${k.keluar} dari ${S.ujian.batasKeluar} kali</div></div><div class="aksi"><button class="hijau kecil" data-izin="1" data-t="${t.id}" data-u="${esc(uid)}">Izinkan</button><button class="bahaya kecil" data-henti="1" data-t="${t.id}" data-u="${esc(uid)}">Tidak, hentikan</button></div></div>`).join('')}</div>` : '';
+  el.innerHTML = ds.length ? `<div class="card peringatan" role="alert"><h2>Keluar dari halaman tes (${ds.length})</h2>${ds.map(({ t, k, uid }) => `<div class="baris butir"><div><b>${esc(k.nama)}</b><div class="muted">${esc(namaRanting(k.ranting))} · naik ke ${esc(k.sabuk)} · ${esc(t.nama)} · keluar ${k.keluar} dari ${S.ujian.batasKeluar} kali</div></div><div class="aksi"><button class="hijau kecil" data-izin="1" data-t="${t.id}" data-u="${esc(uid)}">Izinkan</button><button class="bahaya kecil" data-henti="1" data-t="${t.id}" data-u="${esc(uid)}">Tidak, hentikan</button></div></div>`).join('')}</div>` : '';
 }
 function pasangAksi() {
   $('#main').addEventListener('click', async (e) => {
@@ -93,7 +93,7 @@ function pasangAksi() {
 // ---------------- sesi tes ----------------
 export function adminTes(tipe) {
   const tulis = tipe === 'tulis';
-  kerangka(`${judul(tulis ? 'Tes tulis' : 'Kraepelin', tulis ? 'Setiap peserta hanya menerima soal sesuai sabuknya sekarang.' : 'Tes tambahan berbasis waktu. Hasilnya terpisah dari nilai akhir.')}${tulis ? tabTulis('sesi') : ''}<div id="kunci"></div>
+  kerangka(`${judul(tulis ? 'Tes tulis' : 'Kraepelin', tulis ? 'Setiap peserta hanya menerima soal sesuai tingkatan "naik ke".' : 'Tes tambahan berbasis waktu. Hasilnya terpisah dari nilai akhir.')}${tulis ? tabTulis('sesi') : ''}<div id="kunci"></div>
     <div class="grid g2"><div class="card"><h2>Buat sesi tes</h2><form id="fs"><label for="nm">Nama sesi</label><input id="nm" maxlength="80" value="${tulis ? 'Tes tulis' : 'Tes Kraepelin'}">${tulis ? '<fieldset><legend>Cara penilaian</legend><label class="centang"><input type="radio" name="md" value="online" checked> Online: dikerjakan peserta dan dinilai otomatis</label><label class="centang"><input type="radio" name="md" value="manual"> Manual: admin mengisi nilai peserta</label></fieldset>' : ''}${isianWaktu()}
       ${tulis ? '<div id="kdr"><label for="dr">Lama mengerjakan (menit)</label><input id="dr" type="number" min="1" max="300" value="30"></div>' : '<div class="row"><div><label for="lj">Jumlah lajur</label><input id="lj" type="number" min="1" max="60" value="${S.ujian.krp.lajur}"></div><div><label for="dl">Detik per lajur</label><input id="dl" type="number" min="5" max="120" value="${S.ujian.krp.detik}"></div></div><p class="muted" id="tot"></p>'}
       ${centangTingkat(tulis ? [] : TINGKATAN)}${tulis ? '<p class="muted" id="cek">Menghitung soal...</p>' : ''}<button>Buat sesi tes</button></form></div>
@@ -148,25 +148,26 @@ async function hapusSesi(tipe, tid) {
 async function nilaiManual(t) {
   kerangka(`${judul(t.nama, `Nilai manual · ${rentang(t)}`)}<p><a href="#/admin/tulis">Kembali ke daftar sesi</a></p><div class="card"><p>Isi nilai 0 sampai 100. Tersimpan otomatis. <span id="gg"></span></p><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="gulir mt"><table class="tabel-tes"><thead><tr><th>No.</th><th>Nama</th><th>Asal ranting</th><th>Naik ke</th><th>Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="5">Memuat...</td></tr></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`, 'admin/tulis');
   $('#hps').onclick = () => hapusSesi('tulis', t.id);
-  let semua = null, n = new Map();
+  let semua = null, n = new Map(); const beres = new Set(); // penanda hijau tetap ada walau tabel digambar ulang
   const cari = () => $$('#tb tr[data-nm]').forEach((r) => { r.hidden = !r.dataset.nm.includes($('#q').value.trim().toLowerCase()); });
   const gambar = () => {
     if (!semua || !hd.siap() || !$('#tb') || $('#tb').contains(document.activeElement)) return; const ds = semua.filter((p) => !hd.gugur(p)), h = semua.length - ds.length; $('#gg').textContent = h ? `${h} peserta tidak ditampilkan karena tidak hadir.` : '';
-    $('#tb').innerHTML = ds.map((p, i) => { const v = n.get(p.id), sini = v && v.tid === t.id; return `<tr data-id="${esc(p.id)}" data-nm="${esc(p.nama.toLowerCase())}"><td>${i + 1}</td><td class="nm">${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><input type="number" inputmode="decimal" min="0" max="100" step="any" value="${sini ? v.skor : ''}" aria-label="Nilai ${esc(p.nama)}">${v && !sini ? '<small class="muted target">sudah ada nilai dari sesi lain</small>' : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">Belum ada peserta untuk tingkatan ini.</td></tr>'; cari();
+    $('#tb').innerHTML = ds.map((p, i) => { const v = n.get(p.id), sini = v && v.tid === t.id; return `<tr data-id="${esc(p.id)}" data-nm="${esc(p.nama.toLowerCase())}"><td>${i + 1}</td><td class="nm">${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><input type="number" inputmode="decimal" min="0" max="100" step="any" class="${beres.has(p.id) ? 'simpan' : ''}" value="${sini ? v.skor : ''}" aria-label="Nilai ${esc(p.nama)}">${v && !sini ? '<small class="muted target">sudah ada nilai dari sesi lain</small>' : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">Belum ada peserta untuk tingkatan ini.</td></tr>'; cari();
   };
   const hd = pantauHadir(gambar), gagal = (e) => toast(pesanError(e), true);
-  sub(onSnapshot(rc('peserta'), (s) => { semua = s.docs.map(isi).filter((p) => t.sabuk.includes(p.sabuk)).sort(urutNama); gambar(); }, gagal));
+  sub(onSnapshot(rc('peserta'), (s) => { semua = s.docs.map(isi).filter((p) => t.sabuk.includes(tingkatUji(p))).sort(urutNama); gambar(); }, gagal));
   sub(onSnapshot(rc('nilai'), (s) => { n = new Map(s.docs.map((x) => [x.id, x.data().tulis])); gambar(); }, gagal));
   $('#q').oninput = cari;
   $('#tb').addEventListener('change', async (e) => {
     const i = e.target, v = i.value === '' ? null : Number(i.value); i.classList.remove('simpan', 'salah'); if (v !== null && !(v >= 0 && v <= 100)) { i.classList.add('salah'); toast('Isi angka 0 sampai 100.', true); return; }
-    try { await setDoc(rd('nilai', i.closest('tr').dataset.id), { tulis: v === null ? null : { manual: true, skor: v, tid: t.id } }, { merge: true }); i.classList.add('simpan'); } catch (er) { i.classList.add('salah'); toast('Belum tersimpan. ' + pesanError(er), true); }
+    const id = i.closest('tr').dataset.id; beres.add(id);
+    try { await setDoc(rd('nilai', id), { tulis: v === null ? null : { manual: true, skor: v, tid: t.id } }, { merge: true }); i.classList.add('simpan'); } catch (er) { beres.delete(id); i.classList.add('salah'); toast('Belum tersimpan. ' + pesanError(er), true); }
   });
   $('#tb').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const b = e.target.closest('tr').nextElementSibling, n = b && $('input', b); if (n) n.focus(); else e.target.blur(); });
 }
 export async function adminTesDetail(tipe, tid) {
   if (tipe === 'tulis') { const d = await getDoc(rd('tes', tid)); if (!d.exists()) { location.hash = '#/admin/tulis'; return; } if (d.data().mode === 'manual') { await nilaiManual(isi(d)); return; } }
-  kerangka(`<div id="kepala"></div><p><a href="#/admin/${tipe}">Kembali ke daftar sesi</a></p><div id="kunci"></div><div class="card"><div class="gulir"><table><thead><tr><th>Nama</th><th>Ranting</th><th>Tingkatan</th><th>Status</th><th class="angka">Keluar</th><th class="angka">Dijawab</th><th class="angka">Benar</th><th></th></tr></thead><tbody id="tb"></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`, `admin/${tipe}`);
+  kerangka(`<div id="kepala"></div><p><a href="#/admin/${tipe}">Kembali ke daftar sesi</a></p><div id="kunci"></div><div class="card"><div class="gulir"><table><thead><tr><th>Nama</th><th>Ranting</th><th>Naik ke</th><th>Status</th><th class="angka">Keluar</th><th class="angka">Dijawab</th><th class="angka">Benar</th><th></th></tr></thead><tbody id="tb"></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`, `admin/${tipe}`);
   pasangAksi(); const jawab = (k) => (tipe === 'tulis' ? Object.keys(k.jawaban || {}).length : Object.values(k.jawaban || {}).join('').length);
   dengar(() => {
     const t = P.tes.get(tid); if (!$('#tb')) return; if (!t) { $('#kepala').innerHTML = judul('Memuat...'); return; }
@@ -188,13 +189,13 @@ export function periksaSoal({ sabuk, soal, opsi, benar }) {
 export function adminSoal(jenis) {
   if (jenis === 'esai') { adminEsai(); return; }
   let ds = [], ubah = null;
-  kerangka(`${judul('Tes tulis', 'Pilih tingkatan dahulu, lalu tambahkan soalnya.')}${tabTulis('pg')}<div class="card"><label for="tks">Tingkatan</label><select id="tks">${optTingkat('Dasar', '')}</select></div>
+  kerangka(`${judul('Tes tulis', 'Pilih tingkatan dahulu, lalu tambahkan soalnya.')}${tabTulis('pg')}<div class="card"><label for="tks">Untuk peserta yang naik ke</label><select id="tks">${optTingkat('Dasar', '')}</select></div>
     <div class="grid g2"><div class="card"><h2 id="jf">Tambah soal</h2><form id="fq"><label for="so">Soal</label><textarea id="so" rows="3" maxlength="2000"></textarea><p class="muted">Tulis pilihan, lalu tandai jawaban yang benar. Pilihan D boleh kosong.</p>
       ${HURUF.map((h) => `<div class="isian-opsi"><b>${h}</b><input id="o${h}" maxlength="500" aria-label="Pilihan ${h}"><label><input type="radio" name="bn" value="${h}"> Benar</label></div>`).join('')}<div class="aksi"><button>Simpan soal</button><button type="button" class="alt" id="batal" hidden>Batal ubah</button></div></form></div>
-    <div class="card"><h2>Impor dari Excel</h2><p>Kolom: <b>Tingkatan, Soal, A, B, C, D, Jawaban</b>. Kolom Jawaban diisi huruf A, B, C, atau D.</p><div class="aksi"><button class="alt" id="tpl">Unduh contoh Excel</button></div><label for="fx">Pilih berkas Excel</label><input id="fx" type="file" accept=".xlsx,.xls,.csv"><div id="hx"></div></div></div>
+    <div class="card"><h2>Impor dari Excel</h2><p>Kolom: <b>Tingkatan, Soal, A, B, C, D, Jawaban</b>. Tingkatan diisi tujuan "naik ke" peserta. Kolom Jawaban diisi huruf A, B, C, atau D.</p><div class="aksi"><button class="alt" id="tpl">Unduh contoh Excel</button></div><label for="fx">Pilih berkas Excel</label><input id="fx" type="file" accept=".xlsx,.xls,.csv"><div id="hx"></div></div></div>
     <div class="card"><h2 id="jd"></h2><div id="isi"></div></div>`, 'admin/tulis');
   const kosongkan = () => { ubah = null; $('#fq').reset(); $('#jf').textContent = 'Tambah soal'; $('#batal').hidden = true; };
-  const gambar = () => { const t = $('#tks').value, q = ds.filter((x) => x.sabuk === t); $('#jd').textContent = `Soal tingkatan ${t} (${q.length})`; $('#isi').innerHTML = q.map((x, i) => `<div class="butir"><b>${i + 1}. ${esc(x.soal)}</b><ol type="A">${x.opsi.map((o, k) => `<li class="${HURUF[k] === x.benar ? 'benar' : ''}">${esc(o)}${HURUF[k] === x.benar ? ' (benar)' : ''}</li>`).join('')}</ol><div class="aksi"><button class="kecil alt" data-ub="${x.id}">Ubah</button><button class="kecil alt" data-hp="${x.id}">Hapus</button></div></div>`).join('') || '<p class="muted">Belum ada soal untuk tingkatan ini.</p>'; };
+  const gambar = () => { const t = $('#tks').value, q = ds.filter((x) => x.sabuk === t); $('#jd').textContent = `Soal untuk naik ke ${t} (${q.length})`; $('#isi').innerHTML = q.map((x, i) => `<div class="butir"><b>${i + 1}. ${esc(x.soal)}</b><ol type="A">${x.opsi.map((o, k) => `<li class="${HURUF[k] === x.benar ? 'benar' : ''}">${esc(o)}${HURUF[k] === x.benar ? ' (benar)' : ''}</li>`).join('')}</ol><div class="aksi"><button class="kecil alt" data-ub="${x.id}">Ubah</button><button class="kecil alt" data-hp="${x.id}">Hapus</button></div></div>`).join('') || '<p class="muted">Belum ada soal untuk tingkatan ini.</p>'; };
   $('#tks').onchange = gambar; $('#batal').onclick = kosongkan;
   $('#fq').addEventListener('submit', async (e) => {
     e.preventDefault(); const r = $('input[name=bn]:checked'), h = periksaSoal({ sabuk: $('#tks').value, soal: $('#so').value, opsi: HURUF.map((x) => $('#o' + x).value), benar: r && r.value });
@@ -223,7 +224,7 @@ export function adminSoal(jenis) {
 const ESAI_CONTOH = ['Kamu melihat temanmu diejek dan dijauhi teman-teman lain. Apa yang kamu lakukan?', 'Ceritakan saat kamu gagal atau kalah. Apa yang kamu rasakan dan apa yang kamu lakukan sesudahnya?', 'Pelatih menegurmu di depan teman-teman, padahal menurutmu kamu tidak salah. Bagaimana sikapmu?', 'Kamu punya kemampuan silat, lalu ada orang yang menantangmu berkelahi di luar latihan. Apa yang kamu lakukan?', 'Apa yang membuatmu semangat ikut latihan, dan apa yang kadang membuatmu malas atau malu?'];
 function adminEsai() {
   let ds = [], ubah = null;
-  kerangka(`${judul('Tes tulis', 'Soal esai tampil setelah pilihan ganda dikirim dan tidak memengaruhi nilai.')}${tabTulis('esai')}<div class="grid g2"><div class="card"><h2 id="jf">Tambah soal esai</h2><form id="fe"><label for="se">Pertanyaan</label><textarea id="se" rows="4" maxlength="1000"></textarea><label for="ts">Untuk sabuk</label><select id="ts">${optTingkat('', 'Semua sabuk')}</select><div class="aksi"><button>Simpan soal</button><button type="button" class="alt" id="batal" hidden>Batal ubah</button></div></form></div>
+  kerangka(`${judul('Tes tulis', 'Soal esai tampil setelah pilihan ganda dikirim dan tidak memengaruhi nilai.')}${tabTulis('esai')}<div class="grid g2"><div class="card"><h2 id="jf">Tambah soal esai</h2><form id="fe"><label for="se">Pertanyaan</label><textarea id="se" rows="4" maxlength="1000"></textarea><label for="ts">Untuk peserta yang naik ke</label><select id="ts">${optTingkat('', 'Semua tingkatan')}</select><div class="aksi"><button>Simpan soal</button><button type="button" class="alt" id="batal" hidden>Batal ubah</button></div></form></div>
     <div class="card"><h2>Daftar soal esai</h2><div id="isi"></div></div></div>`, 'admin/tulis');
   const kosong = () => { ubah = null; $('#fe').reset(); $('#jf').textContent = 'Tambah soal esai'; $('#batal').hidden = true; }; $('#batal').onclick = kosong;
   $('#fe').addEventListener('submit', async (e) => { e.preventDefault(); const soal = $('#se').value.trim(); if (!soal) { toast('Isi pertanyaannya.', true); return; } if (!ubah && ds.length >= 20) { toast('Maksimal 20 soal esai.', true); return; } try { const d = { jenis: 'esai', soal, sabuk: $('#ts').value }; if (ubah) await updateDoc(soalRef(ubah), d); else await addDoc(soalRef(), { ...d, urut: Date.now() }); kosong(); toast('Soal esai tersimpan.'); } catch (er) { toast(pesanError(er), true); } });
@@ -235,5 +236,5 @@ function adminEsai() {
       if (hp && await tanya('<h3>Hapus soal esai ini?</h3>', 'Hapus soal', 'bahaya')) { await deleteDoc(soalRef(hp)); if (ubah === hp) kosong(); }
     } catch (er) { toast(pesanError(er), true); }
   });
-  sub(onSnapshot(soalRef(), (s) => { ds = s.docs.map(isi).filter((x) => x.jenis === 'esai').sort((a, b) => (a.urut || 0) - (b.urut || 0)); $('#isi').innerHTML = ds.map((x, i) => `<div class="butir"><b>${i + 1}. ${esc(x.soal)}</b><div class="muted">${x.sabuk ? esc(x.sabuk) : 'Semua sabuk'}</div><div class="aksi"><button class="kecil alt" data-ub="${x.id}">Ubah</button><button class="kecil alt" data-hp="${x.id}">Hapus</button></div></div>`).join('') || '<p>Belum ada soal esai.</p><button data-contoh="1">Pakai 5 soal contoh</button>'; }, (e) => { $('#isi').innerHTML = galatHtml(e); }));
+  sub(onSnapshot(soalRef(), (s) => { ds = s.docs.map(isi).filter((x) => x.jenis === 'esai').sort((a, b) => (a.urut || 0) - (b.urut || 0)); $('#isi').innerHTML = ds.map((x, i) => `<div class="butir"><b>${i + 1}. ${esc(x.soal)}</b><div class="muted">${x.sabuk ? esc(x.sabuk) : 'Semua tingkatan'}</div><div class="aksi"><button class="kecil alt" data-ub="${x.id}">Ubah</button><button class="kecil alt" data-hp="${x.id}">Hapus</button></div></div>`).join('') || '<p>Belum ada soal esai.</p><button data-contoh="1">Pakai 5 soal contoh</button>'; }, (e) => { $('#isi').innerHTML = galatHtml(e); }));
 }

@@ -1,5 +1,5 @@
 // Peserta: daftar sesi tes, pengerjaan tes tulis dan Kraepelin, serta layar terkunci.
-import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, rd, rc, isi, rentang, sub, kini, setJam, tanya, galatHtml, urutanAcak, lajurKraepelin } from './state.js';
+import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, rd, rc, isi, rentang, sub, kini, setJam, tanya, galatHtml, urutanAcak, lajurKraepelin, tingkatUji } from './state.js';
 import { hadirSaya } from './hadir.js';
 import { mulaiJaga, masukPenuh, keluarPenuh, bisaPenuh } from './pengaman.js';
 
@@ -9,7 +9,7 @@ const LABEL = { berjalan: ['pill-kuning', 'Sedang dikerjakan'], terkunci: ['pill
 export const labelStatus = (s) => `<span class="pill ${LABEL[s][0]}">${LABEL[s][1]}</span>`;
 export const menit = (d) => [d >= 60 ? `${Math.floor(d / 60)} menit` : '', d % 60 ? `${d % 60} detik` : ''].filter(Boolean).join(' ');
 const jamSisa = (md) => { const d = Math.max(0, Math.ceil(md / 1000)); return `${String(Math.floor(d / 60)).padStart(2, '0')}:${String(d % 60).padStart(2, '0')}`; };
-const esaiSaya = (t) => (t.esai || []).filter((q) => !q.sabuk || q.sabuk === S.peserta.sabuk);
+const esaiSaya = (t) => (t.esai || []).filter((q) => !q.sabuk || q.sabuk === tingkatUji(S.peserta));
 const kunciLokal = (tid) => `ujian_jwb_${tid}_${S.peserta.id}`;
 const bacaLokal = (tid) => { try { return JSON.parse(localStorage.getItem(kunciLokal(tid))) || {}; } catch (e) { return {}; } };
 const tulisLokal = (tid, j) => { try { localStorage.setItem(kunciLokal(tid), JSON.stringify(j)); } catch (e) { /* abaikan */ } };
@@ -22,12 +22,12 @@ export async function halamanTesSaya(tipe, tid) {
   let versi = 0, data = null;
   const gambar = () => { const el = $('#isi'); if (!el || !data) return; const { ds, kj, es, gugur } = data; if (gugur) { el.innerHTML = tidakHadir; return; }
     el.innerHTML = ds.length ? ds.map((t, i) => { const k = kj[i] && kj[i].exists() ? kj[i].data() : null, w = kini(), buka = w >= t.mulai.toMillis() && w <= t.selesai.toMillis();
-      return `<div class="card baris"><div><h2>${esc(t.nama)}</h2><p class="muted">${rentang(t)} · ${menit(t.durasiDetik)}${t.jumlahSoal ? ` · ${t.jumlahSoal[S.peserta.sabuk] || 0} soal` : ''}</p></div>
+      return `<div class="card baris"><div><h2>${esc(t.nama)}</h2><p class="muted">${rentang(t)} · ${menit(t.durasiDetik)}${t.jumlahSoal ? ` · ${t.jumlahSoal[tingkatUji(S.peserta)] || 0} soal` : ''}</p></div>
         <div>${k && ['selesai', 'dihentikan'].includes(k.status) ? (es[i] && !es[i].exists() && w <= t.selesai.toMillis() + 7200000 ? `<a class="btn" href="#/a/${tipe}/${t.id}">Isi soal esai</a>` : labelStatus(k.status)) : k ? `<a class="btn" href="#/a/${tipe}/${t.id}">Lanjutkan</a>` : buka ? `<a class="btn" href="#/a/${tipe}/${t.id}">Buka tes</a>` : `<span class="pill pill-abu">${w < t.mulai.toMillis() ? 'Belum dibuka' : 'Sudah ditutup'}</span>`}</div></div>`; }).join('') : '<div class="card"><p>Belum ada tes untuk tingkatan Anda.</p></div>';
   };
   sub(onSnapshot(rc('tes'), async (s) => {
     const v = ++versi;
-    const ds = s.docs.map(isi).filter((t) => t.tipe === tipe && t.mode !== 'manual' && t.sabuk.includes(S.peserta.sabuk)).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
+    const ds = s.docs.map(isi).filter((t) => t.tipe === tipe && t.mode !== 'manual' && t.sabuk.includes(tingkatUji(S.peserta))).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
     const [kj, es] = await Promise.all([Promise.all(ds.map((t) => getDoc(rd('tes', t.id, 'pengerjaan', S.peserta.id)).catch(() => null))), Promise.all(ds.map((t) => (esaiSaya(t).length ? getDoc(rd('tes', t.id, 'esai', S.peserta.id)).catch(() => null) : null)))]);
     const { gugur } = await hadirSaya().catch(() => ({ gugur: false })); if (v !== versi) return; data = { ds, kj, es, gugur }; gambar();
   }, (e) => { const el = $('#isi'); if (el) el.innerHTML = galatHtml(e); }));
@@ -44,7 +44,7 @@ async function halamanSatuTes(tipe, tid) {
   // ----- layar di luar pengerjaan -----
   async function layarAwal() {
     if ((await hadirSaya().catch(() => ({ gugur: false }))).gugur) { $('#main').innerHTML = tidakHadir; return; }
-    $('#main').innerHTML = `<div class="kotak lebar"><div class="card"><h1>${esc(t.nama)}</h1><p>Waktu mengerjakan <b>${menit(t.durasiDetik)}</b>${t.jumlahSoal ? `, <b>${t.jumlahSoal[p.sabuk]} soal</b> tingkatan ${esc(p.sabuk)}` : ''}.</p>
+    $('#main').innerHTML = `<div class="kotak lebar"><div class="card"><h1>${esc(t.nama)}</h1><p>Waktu mengerjakan <b>${menit(t.durasiDetik)}</b>${t.jumlahSoal ? `, <b>${t.jumlahSoal[tingkatUji(p)]} soal</b> untuk naik ke ${esc(tingkatUji(p))}` : ''}.</p>
       ${tipe === 'kraepelin' ? `<p>Jumlahkan dua angka yang disorot, lalu tekan <b>angka satuannya saja</b>. Contoh: 8 + 7 = 15, tekan <b>5</b>. Lajur berganti otomatis setiap ${t.detikLajur} detik, terus kerjakan sampai waktu habis.</p>` : ''}
       <div class="ban"><b>Setelah tes dimulai, jangan keluar dari halaman ini.</b> Pindah aplikasi, membagi layar, menurunkan panel notifikasi, atau mematikan layar akan mengunci tes sampai panitia mengizinkan. Batasnya ${S.ujian.batasKeluar} kali, setelah itu tes dihentikan.</div>
       <ul><li>Aktifkan mode Jangan Ganggu supaya tidak ada telepon atau notifikasi masuk.</li><li>Pastikan baterai dan internet cukup.</li>${bisaPenuh() ? '' : '<li>Perangkat ini tidak mendukung layar penuh. Aturan yang lain tetap berlaku.</li>'}</ul>
@@ -53,7 +53,7 @@ async function halamanSatuTes(tipe, tid) {
       e.target.disabled = true; const penuh = masukPenuh(); // harus dipanggil langsung dari sentuhan pengguna
       try {
         await penuh; hapusLokal(tid); const s = Date.now(); S.tesAktif = true;
-        await setDoc(ref, { nama: p.nama, ranting: p.ranting, sabuk: p.sabuk, status: 'berjalan', jawaban: {}, keluar: 0, tambahan: 0, mulaiPada: serverTimestamp(), diperbarui: serverTimestamp() });
+        await setDoc(ref, { nama: p.nama, ranting: p.ranting, sabuk: tingkatUji(p), status: 'berjalan', jawaban: {}, keluar: 0, tambahan: 0, mulaiPada: serverTimestamp(), diperbarui: serverTimestamp() });
         await jalankan(s, 'mulaiPada');
       } catch (er) { S.tesAktif = false; keluarPenuh(); toast(String(er.code).includes('permission-denied') ? 'Tes tidak bisa dimulai. Periksa jam tes dan tingkatan Anda.' : pesanError(er), true); e.target.disabled = false; }
     });
@@ -92,7 +92,7 @@ async function halamanSatuTes(tipe, tid) {
   // ----- pengerjaan -----
   async function jalankan(sebelum, kolom) {
     const d = isi(await getDocFromServer(ref)); if (sebelum) setJam(d[kolom], sebelum);
-    if (tipe === 'tulis' && !paket) paket = (await getDoc(rd('tes', tid, 'paket', p.sabuk))).data().soal;
+    if (tipe === 'tulis' && !paket) paket = (await getDoc(rd('tes', tid, 'paket', tingkatUji(p)))).data().soal;
     terakhir = 'berjalan';
     const jawaban = { ...d.jawaban, ...bacaLokal(tid) };
     const mulai = d.mulaiPada.toMillis(), batas = mulai + (t.durasiDetik + (d.tambahan || 0)) * 1000;

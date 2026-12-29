@@ -1,5 +1,5 @@
 // Masuk (nama, NIK, atau email), pendaftaran peserta, lupa dan ganti kata sandi.
-import { F, S, $, esc, toast, pesanError, kerangka, auth, db, logoUrl, pasangSandi, kekuatanSandi, NIK_OK, namaRanting, rd, tglPanjang, gambarAman, optNaik, TINGKATAN, galatHtml, modal } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, auth, db, logoUrl, pasangSandi, kekuatanSandi, NIK_OK, namaRanting, rd, tglPanjang, gambarAman, optNaik, optSabukKini, galatHtml, modal } from './state.js';
 import { masukDengan, cariEmail, daftarMandiri, SANDI_PESERTA } from './akun.js';
 import { bioHtml, pasangBio, bacaBio, simpanPeserta } from './bio.js';
 
@@ -51,14 +51,16 @@ export async function halamanDaftarUjian() {
     const a = S.atlet, u = S.ujian, ps = await getDoc(doc(db, 'anggota', a.id, 'pribadi', 'data')), p = ps.exists() ? ps.data() : {}, lama = S.peserta;
     const d = { nama: a.nama, tempatLahir: p.tempatLahir || '', tglLahir: a.tglLahir || '', noWa: p.noWa || '', alamat: p.alamat || '', ranting: a.ranting, sabuk: (lama && lama.sabuk) || a.sabuk || '' };
     if (!lama && !u.pendaftaran) { $('#main').innerHTML = '<div class="kotak"><div class="card"><h2>Pendaftaran sudah ditutup</h2><p>Hubungi panitia bila Anda belum terdaftar.</p></div></div>'; return; }
+    // Di MS CLUB tingkatan paling rendah adalah Dasar, jadi anak yang belum bersabuk perlu memilih Pemula di sini.
+    const bisaPilih = !d.sabuk || (!lama && d.sabuk === 'Dasar');
     const isian = (k, l, x = '') => (d[k] ? '' : `<label for="t_${k}">${l}</label><input id="t_${k}" ${x}>`);
     $('#main').innerHTML = `<div class="kotak lebar"><div class="card"><h2>${esc(u.nama)}</h2><p class="muted">${[u.tanggal ? tglPanjang(u.tanggal) : '', u.lokasi].filter(Boolean).map(esc).join(' · ')}</p>
-      <div class="profil">${gambarAman(p.foto) ? `<img class="foto" src="${gambarAman(p.foto)}" alt="Foto ${esc(a.nama)}">` : ''}<dl class="data"><dt>Nama</dt><dd>${esc(d.nama)}</dd><dt>Lahir</dt><dd>${esc([d.tempatLahir, d.tglLahir ? tglPanjang(d.tglLahir) : ''].filter(Boolean).join(', ') || '-')}</dd><dt>WhatsApp</dt><dd>${esc(d.noWa || '-')}</dd><dt>Alamat</dt><dd>${esc(d.alamat || '-')}</dd><dt>Ranting</dt><dd>${esc(namaRanting(d.ranting))}</dd><dt>Sabuk sekarang</dt><dd>${esc(d.sabuk || '-')}</dd></dl></div>
+      <div class="profil">${gambarAman(p.foto) ? `<img class="foto" src="${gambarAman(p.foto)}" alt="Foto ${esc(a.nama)}">` : ''}<dl class="data"><dt>Nama</dt><dd>${esc(d.nama)}</dd><dt>Lahir</dt><dd>${esc([d.tempatLahir, d.tglLahir ? tglPanjang(d.tglLahir) : ''].filter(Boolean).join(', ') || '-')}</dd><dt>WhatsApp</dt><dd>${esc(d.noWa || '-')}</dd><dt>Alamat</dt><dd>${esc(d.alamat || '-')}</dd><dt>Ranting</dt><dd>${esc(namaRanting(d.ranting))}</dd>${bisaPilih ? '' : `<dt>Sabuk sekarang</dt><dd>${esc(d.sabuk)}</dd>`}</dl></div>
       <form id="fu" novalidate>${isian('tempatLahir', 'Tempat lahir', 'maxlength="60"')}${isian('tglLahir', 'Tanggal lahir', 'type="date"')}${isian('noWa', 'No. WhatsApp', 'inputmode="tel" maxlength="20"')}${isian('alamat', 'Alamat', 'maxlength="200"')}
-        ${d.sabuk ? '' : `<label for="t_sabuk">Sabuk sekarang</label><select id="t_sabuk"><option value="">-- pilih --</option>${TINGKATAN.map((t) => `<option>${t}</option>`).join('')}</select>`}
-        <label for="naik">Naik ke</label><select id="naik"><option value="">-- pilih tingkatan tujuan --</option>${d.sabuk ? optNaik(d.sabuk).replace('selected', '') : ''}</select>
+        ${bisaPilih ? `<label for="t_sabuk">Sabuk sekarang</label><select id="t_sabuk"><option value="">-- pilih --</option>${d.sabuk ? '<option value="Pemula">Pemula (belum bersabuk)</option><option value="Dasar">Dasar (sudah punya sabuk)</option>' : optSabukKini()}</select>` : ''}
+        <label for="naik">Naik ke</label><select id="naik"><option value="">-- pilih tingkatan tujuan --</option>${bisaPilih ? '' : optNaik(d.sabuk).replace('selected', '')}</select>
         <button type="submit" class="penuh">${lama ? 'Simpan' : 'Daftar ujian'}</button></form></div></div>`;
-    if ($('#t_sabuk')) $('#t_sabuk').onchange = () => { $('#naik').innerHTML = `<option value="">-- pilih tingkatan tujuan --</option>${optNaik($('#t_sabuk').value).replace('selected', '')}`; };
+    if ($('#t_sabuk')) $('#t_sabuk').onchange = () => { $('#naik').innerHTML = `<option value="">-- pilih tingkatan tujuan --</option>${$('#t_sabuk').value ? optNaik($('#t_sabuk').value).replace('selected', '') : ''}`; };
     $('#fu').addEventListener('submit', async (e) => {
       e.preventDefault(); const b = $('#fu button');
       ['tempatLahir', 'tglLahir', 'noWa', 'alamat', 'sabuk'].forEach((k) => { const el = $('#t_' + k); if (el) d[k] = el.value.trim(); });

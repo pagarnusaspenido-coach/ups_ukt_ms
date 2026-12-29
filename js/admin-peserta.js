@@ -1,5 +1,5 @@
 // Admin dan panitia: daftar peserta, biodata mengambang, tambah manual, impor Excel, akun, dan status bayar.
-import { F, S, $, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, urutNama, namaRanting, optRanting, TINGKATAN, tanya, muatUjian, galatHtml, modal, muatXlsx, gambarAman, tglPanjang, WA_OK, tglIso } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, urutNama, namaRanting, optRanting, TINGKATAN, tanya, muatUjian, galatHtml, modal, muatXlsx, gambarAman, tglPanjang, WA_OK, tglIso, tingkatUji, SABUK_KINI } from './state.js';
 import { nomorPeserta, unduhKartu } from './idcard.js';
 import { bioHtml, pasangBio, bacaBio, simpanPeserta } from './bio.js';
 import { buatAkunPeserta, loginRef, SANDI_PESERTA } from './akun.js';
@@ -7,8 +7,8 @@ import { buatAkunPeserta, loginRef, SANDI_PESERTA } from './akun.js';
 const { doc, getDoc, getDocs, updateDoc, onSnapshot, serverTimestamp, writeBatch } = F;
 export const optTingkat = (v = '', semua = 'Semua tingkatan') => `${semua ? `<option value="">${semua}</option>` : ''}${TINGKATAN.map((t) => `<option ${t === v ? 'selected' : ''}>${t}</option>`).join('')}`;
 // Baris saringan yang dipakai di beberapa halaman admin.
-export const saringHtml = (tambahan = '') => `<div class="row saring"><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><select id="fr" aria-label="Ranting">${optRanting()}</select><select id="ft" aria-label="Tingkatan">${optTingkat('', 'Semua sabuk')}</select>${tambahan}</div>`;
-export const saring = (ds) => { const q = $('#q').value.trim().toLowerCase(), r = $('#fr').value, t = $('#ft').value; return ds.filter((p) => (!q || p.nama.toLowerCase().includes(q)) && (!r || p.ranting === r) && (!t || p.sabuk === t)); };
+export const saringHtml = (tambahan = '') => `<div class="row saring"><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><select id="fr" aria-label="Ranting">${optRanting()}</select><select id="ft" aria-label="Naik ke">${optTingkat('', 'Semua tingkatan tujuan')}</select>${tambahan}</div>`;
+export const saring = (ds) => { const q = $('#q').value.trim().toLowerCase(), r = $('#fr').value, t = $('#ft').value; return ds.filter((p) => (!q || p.nama.toLowerCase().includes(q)) && (!r || p.ranting === r) && (!t || tingkatUji(p) === t)); };
 // Nomor urut mengikuti waktu mendaftar. Selama belum ada yang bayar, nomor dihitung ulang sehingga selalu rapat.
 // Setelah ada yang bayar (ID card bisa dicetak), nomor tersimpan tetap: yang dihapus menjadi kosong, yang lain tidak bergeser.
 export function urutkanNomor(semua, akhir = 0) {
@@ -121,8 +121,8 @@ export function bacaTanggal(v) {
 }
 export function periksaBaris(r, ranting) {
   const k = {}; Object.keys(r).forEach((n) => { k[rapi(n)] = r[n]; }); const t = (n) => String(k[n] ?? '').trim().replace(/\s+/g, ' ');
-  const rt = ranting.find((x) => rapi(x.nama) === rapi(t('ranting'))) || ranting.find((x) => rapi(x.nama).replace(/^ranting|^rayon/, '') === rapi(t('ranting')).replace(/^ranting|^rayon/, '')), tk = (n) => TINGKATAN.find((x) => rapi(x) === rapi(t(n)));
-  const d = { nama: t('nama').slice(0, 80), tempatLahir: t('tempatlahir').slice(0, 60), tglLahir: bacaTanggal(k.tanggallahir), ranting: rt && rt.id, sabuk: tk('sabuk') || tk('tingkatan'), naikKe: tk('naikke'), noWa: t('nowhatsapp') || t('nowa'), alamat: t('alamat').slice(0, 200) };
+  const rt = ranting.find((x) => rapi(x.nama) === rapi(t('ranting'))) || ranting.find((x) => rapi(x.nama).replace(/^ranting|^rayon/, '') === rapi(t('ranting')).replace(/^ranting|^rayon/, '')), tk = (n, pilihan = TINGKATAN) => pilihan.find((x) => rapi(x) === rapi(t(n)).replace(/^pemula.*/, 'pemula'));
+  const d = { nama: t('nama').slice(0, 80), tempatLahir: t('tempatlahir').slice(0, 60), tglLahir: bacaTanggal(k.tanggallahir), ranting: rt && rt.id, sabuk: tk('sabuk', SABUK_KINI) || tk('tingkatan', SABUK_KINI), naikKe: tk('naikke'), noWa: t('nowhatsapp') || t('nowa'), alamat: t('alamat').slice(0, 200) };
   if (/^8\d{8,}$/.test(d.noWa)) d.noWa = '0' + d.noWa; // Excel menghilangkan angka 0 di depan
   const s = []; if (!d.nama) s.push('nama kosong'); if (!d.tempatLahir) s.push('tempat lahir kosong'); if (!d.tglLahir) s.push('tanggal lahir tidak terbaca (pakai 31/12/2012)'); if (!rt) s.push(`ranting "${t('ranting')}" tidak ada di MS CLUB`); if (!d.sabuk) s.push('sabuk tidak dikenal'); if (!d.naikKe) s.push('naik ke tidak dikenal');
   else if (d.sabuk && TINGKATAN.indexOf(d.naikKe) <= TINGKATAN.indexOf(d.sabuk) && d.sabuk !== TINGKATAN.at(-1)) s.push('naik ke harus di atas sabuk sekarang'); if (!WA_OK(d.noWa)) s.push('no WhatsApp tidak valid');
@@ -131,7 +131,7 @@ export function periksaBaris(r, ranting) {
 function dialogImpor(ada) {
   const m = modal(`<h2>Impor peserta dari Excel</h2><p>Kolom wajib: Nama, Tempat Lahir, Tanggal Lahir, Ranting, Sabuk, Naik ke. Nama ranting harus sama dengan di ${esc(S.web.namaTim)}. Foto ditambahkan belakangan lewat biodata.</p><button class="alt" id="ct">Unduh contoh Excel</button><label for="fx">Pilih berkas</label><input id="fx" type="file" accept=".xlsx,.xls,.csv"><div id="hx"></div><div class="aksi"><button class="alt" id="tx">Tutup</button></div>`, { lebar: 640 });
   $('#tx', m.kotak).onclick = m.tutup;
-  $('#ct', m.kotak).onclick = async () => { try { const X = await muatXlsx(), w = X.utils.book_new(), s = X.utils.aoa_to_sheet([KOL, ['Contoh Nama', 'Sidoarjo', '31/12/2012', S.ranting[0] ? S.ranting[0].nama : 'Nama Ranting', 'Dasar', 'Putih', '081234567890', 'Jl. Contoh 1']]); s['!cols'] = [26, 18, 16, 26, 12, 12, 18, 36].map((x) => ({ wch: x })); X.utils.book_append_sheet(w, s, 'Peserta'); X.utils.book_append_sheet(w, X.utils.aoa_to_sheet([['Ranting', 'Tingkatan'], ...Array.from({ length: Math.max(S.ranting.length, TINGKATAN.length) }, (_, i) => [(S.ranting[i] || {}).nama || '', TINGKATAN[i] || ''])]), 'Pilihan'); X.writeFile(w, 'Contoh-Peserta-Ujian.xlsx'); } catch (e) { toast(pesanError(e), true); } };
+  $('#ct', m.kotak).onclick = async () => { try { const X = await muatXlsx(), w = X.utils.book_new(), s = X.utils.aoa_to_sheet([KOL, ['Contoh Nama', 'Sidoarjo', '31/12/2012', S.ranting[0] ? S.ranting[0].nama : 'Nama Ranting', 'Dasar', 'Putih', '081234567890', 'Jl. Contoh 1']]); s['!cols'] = [26, 18, 16, 26, 12, 12, 18, 36].map((x) => ({ wch: x })); X.utils.book_append_sheet(w, s, 'Peserta'); X.utils.book_append_sheet(w, X.utils.aoa_to_sheet([['Ranting', 'Sabuk', 'Naik ke'], ...Array.from({ length: Math.max(S.ranting.length, SABUK_KINI.length) }, (_, i) => [(S.ranting[i] || {}).nama || '', SABUK_KINI[i] || '', TINGKATAN[i] || ''])]), 'Pilihan'); X.writeFile(w, 'Contoh-Peserta-Ujian.xlsx'); } catch (e) { toast(pesanError(e), true); } };
   $('#fx', m.kotak).onchange = async () => {
     const f = $('#fx').files[0], el = $('#hx'); if (!f) return;
     try {

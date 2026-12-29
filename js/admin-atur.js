@@ -15,7 +15,7 @@ async function simpan(data) { await updateDoc(doc(db, 'ujian', S.pid), data); aw
 const saat = (id, f) => $(id).addEventListener('submit', async (e) => { e.preventDefault(); const b = $(`${id} button[type=submit]`); b.disabled = true; try { await f(); } catch (er) { toast(pesanError(er), true); } b.disabled = false; });
 
 // Tabel target per tingkatan (fisik, teknik, seni, tulis, Kraepelin).
-const tabelTarget = (kolom, nilai) => `<div class="gulir"><table class="tabel-tes"><thead><tr><th>Tingkatan</th>${kolom.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${TINGKATAN.map((t) => `<tr><td class="nm">${t}</td>${kolom.map(([k, n]) => `<td><input type="number" min="1" max="10000" data-s="${t}" data-k="${k}" value="${nilai[t][k] ?? ''}" aria-label="${n} ${t}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const tabelTarget = (kolom, nilai) => `<div class="gulir"><table class="tabel-tes"><thead><tr><th>Naik ke</th>${kolom.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${TINGKATAN.map((t) => `<tr><td class="nm">${t}</td>${kolom.map(([k, n]) => `<td><input type="number" min="1" max="10000" data-s="${t}" data-k="${k}" value="${nilai[t][k] ?? ''}" aria-label="${n} ${t}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 function bacaTarget() { const h = {}; $$('[data-s]').forEach((i) => { const v = Number(i.value); if (!(v > 0 && v <= 10000)) { i.focus(); throw new Error('Semua target harus lebih dari 0.'); } (h[i.dataset.s] = h[i.dataset.s] || {})[i.dataset.k] = v; }); return h; }
 
 export async function adminAtur(bagian = '') {
@@ -23,10 +23,10 @@ export async function adminAtur(bagian = '') {
   kerangka(`${judul('Pengaturan', S.ujian ? esc(S.ujian.nama) : '')}${S.pid ? `<div class="tab">${SUB.map(([k, n]) => `<a href="#/admin/atur${k ? '/' + k : ''}" class="${k === isi ? 'on' : ''}">${n}</a>`).join('')}</div>` : ''}<div id="isi"></div>`, 'admin/atur');
   await { '': umum, fisik, teknik, seni, tulis, kraepelin, kartu, sertifikat: aturSertifikat, panitia }[isi]();
 }
-const halamanTarget = (kunci, kolom, ket) => () => { $('#isi').innerHTML = `<form id="fa" class="card"><p>${ket}</p>${tabelTarget(kolom, S.ujian[kunci])}<button type="submit">Simpan target</button></form>`; saat('#fa', () => simpan({ [kunci]: bacaTarget() })); };
-const fisik = halamanTarget('target', FISIK, 'Jumlah yang bernilai 100 untuk setiap sabuk. Hasil di bawah target dinilai sebanding, misalnya 15 dari target 20 bernilai 75.');
-const teknik = halamanTarget('targetTeknik', TEKNIK, 'Jumlah teknik yang harus bisa disebutkan dan diperagakan dengan benar untuk nilai 100.');
-const seni = halamanTarget('targetSeni', SENI, 'Jumlah jurus yang harus benar untuk nilai 100. Seni tunggal seluruhnya 14 jurus, jurus paket 9 jurus.');
+const halamanTarget = (kunci, kolom, ket) => () => { $('#isi').innerHTML = `<form id="fa" class="card"><p>${ket}</p>${tabelTarget(kolom, S.ujian[kunci])}<button type="submit">Simpan target</button></form>`; saat('#fa', () => { const t = bacaTarget(); if (kunci === 'targetSeni' && Object.values(t).some((x) => x.tunggal > 14 || x.paket > 9)) throw new Error('Target seni tunggal paling banyak 14, jurus paket 9.'); return simpan({ [kunci]: t }); }); };
+const fisik = halamanTarget('target', FISIK, 'Jumlah yang bernilai 100, menurut tingkatan "naik ke" peserta. Hasil di bawah target dinilai sebanding, misalnya 15 dari target 20 bernilai 75.');
+const teknik = halamanTarget('targetTeknik', TEKNIK, 'Jumlah teknik yang harus bisa disebutkan dan diperagakan dengan benar untuk nilai 100, menurut tingkatan "naik ke" peserta.');
+const seni = halamanTarget('targetSeni', SENI, 'Jumlah jurus yang harus benar untuk nilai 100. Baris yang dipakai adalah tingkatan "naik ke" peserta. Seni tunggal paling banyak 14 jurus, jurus paket 9 jurus.');
 const tulis = () => {
   $('#isi').innerHTML = `<form id="fa" class="card"><p>Jumlah jawaban benar untuk nilai 100. Bila soal di sesi lebih sedikit dari target, yang dipakai jumlah soalnya.</p>${tabelTarget([['benar', 'Target jawaban benar']], S.ujian.targetTulis)}<div class="row">${num('bk', 'Batas keluar dari halaman tes (kali)', S.ujian.batasKeluar, 1, 10, 'Berlaku untuk tes tulis dan Kraepelin')}</div><button type="submit">Simpan target</button></form>`;
   saat('#fa', () => { const b = Number($('#bk').value); if (!Number.isInteger(b) || b < 1 || b > 10) throw new Error('Batas keluar 1 sampai 10 kali.'); return simpan({ targetTulis: bacaTarget(), batasKeluar: b }); });

@@ -1,5 +1,5 @@
 // Peserta: profil + ID card, serta nilai dan rekap miliknya sendiri.
-import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, isi, namaRanting, tglPanjang, gambarAman, galatHtml, KOMPONEN, itemKomponen, skorItem, targetItem, lencanaKat, hitungNilai, halanganSertifikat, muatUjian } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, isi, namaRanting, tglPanjang, gambarAman, galatHtml, KOMPONEN, itemKomponen, skorItem, targetItem, lencanaKat, hitungNilai, halanganSertifikat, muatUjian, tingkatUji } from './state.js';
 import { unduhKartu, nomorPeserta } from './idcard.js';
 import { pdfPeserta, d1 } from './pdf.js';
 import { dialogSandi } from './halaman-auth.js';
@@ -33,12 +33,12 @@ export async function halamanNilaiSaya() {
     const uid = S.peserta.id;
     const [ns, { gugur, sesi }, up] = await Promise.all([getDoc(rd('nilai', uid)), hadirSaya(), getDoc(rd('peserta', uid)), muatUjian()]);
     if (up.exists()) S.peserta = isi(up);
-    const p = S.peserta, u = S.ujian, n = ns.exists() ? ns.data() : {}, h = hitungNilai(n, u, p.sabuk);
+    const p = S.peserta, u = S.ujian, n = ns.exists() ? ns.data() : {}, h = hitungNilai(n, u, tingkatUji(p));
     const hal = halanganSertifikat(p, h, gugur, u);
     const j = n.jurus || {}, brs = (t, v, nilai) => `<tr><td>${t}</td><td class="angka">${v}</td><td class="angka">${d1(nilai)}</td></tr>`;
     const rinci = (k) => (k === 'tulis' ? (n.tulis ? brs(n.tulis.manual ? 'Dinilai penguji' : 'Jawaban benar', n.tulis.manual ? '-' : `${n.tulis.benar} dari ${n.tulis.total}`, h.tulis.nilai) : '')
-      : k === 'tunggal' || k === 'paket' ? (j[k] == null ? '' : brs('Jurus benar', `${j[k]} dari target ${targetItem(u, p.sabuk, 'seni', k)}`, h[k].nilai))
-        : itemKomponen(u, k).map(([id, t]) => { const v = (n[k] || {})[id]; return brs(t, `${v ?? '-'} / ${targetItem(u, p.sabuk, k, id)}`, skorItem(u, p.sabuk, k, id, v)); }).join(''));
+      : k === 'tunggal' || k === 'paket' ? (j[k] == null ? '' : brs('Jurus benar', `${j[k]} dari target ${targetItem(u, tingkatUji(p), 'seni', k)}`, h[k].nilai))
+        : itemKomponen(u, k).map(([id, t]) => { const v = (n[k] || {})[id]; return brs(t, `${v ?? '-'} / ${targetItem(u, tingkatUji(p), k, id)}`, skorItem(u, tingkatUji(p), k, id, v)); }).join(''));
     $('#main').innerHTML = `${judul('Nilai dan rekap', 'Nilai diisi panitia dan hanya bisa dilihat di sini.')}
       <div class="card ringkas"><div><span class="muted">Nilai akhir</span><b class="besar">${gugur ? '-' : h.ada ? d1(h.akhir) : '-'}</b></div>
         <p>${gugur ? '<span class="pill pill-merah">Gugur</span> Anda tidak tercatat hadir pada sesi absensi.' : !h.ada ? 'Belum ada nilai yang masuk.' : `Kategori ${lencanaKat(h.kategori)} ${h.lengkap ? 'Semua ujian sudah dinilai.' : 'Nilai sementara, ujian yang belum dinilai masih dihitung 0.'}`}</p>

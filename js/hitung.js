@@ -1,5 +1,13 @@
 // Perhitungan nilai (tanpa Firebase dan tanpa DOM, sehingga bisa diuji dengan Node).
 export const TINGKATAN = ['Dasar', 'Putih', 'Kuning', 'Merah', 'Biru', 'Cokelat', 'Hitam I', 'Hitam II', 'Hitam III'];
+// Sabuk sekarang bisa "Pemula" (belum bersabuk). Pemula menempuh UPS (ujian pengambilan sabuk), yang lain UKT (ujian kenaikan tingkat).
+export const PEMULA = 'Pemula';
+export const SABUK_KINI = [PEMULA, ...TINGKATAN];
+// Semua soal dan target memakai tingkatan tujuan ("naik ke"), bukan sabuk sekarang.
+export const tingkatUji = (p) => p.naikKe || p.sabuk;
+export const kalimatUjian = (p) => (p.sabuk === PEMULA ? `Ujian Pengambilan Sabuk ${tingkatUji(p)}` : `Ujian Kenaikan Tingkat dari ${p.sabuk} ke ${tingkatUji(p)}`);
+// Angka paling besar yang boleh diisi. Boleh melebihi target, nilainya tetap berhenti di 100.
+export const batasIsi = (k, id) => (k === 'seni' ? (id === 'tunggal' ? 14 : 9) : k === 'teknik' ? 1000 : 10000);
 export const FISIK = [['pushup', 'Push up'], ['situp', 'Sit up'], ['backup', 'Back up'], ['squat', 'Squat jump'], ['roll', 'Roll'], ['lari', 'Lari (meter)']];
 export const TEKNIK = [['kuda', 'Kuda-kuda'], ['pukulan', 'Pukulan'], ['tendangan', 'Tendangan'], ['serangan', 'Teknik serangan'], ['bertahan', 'Teknik bertahan'], ['jatuhan', 'Teknik jatuhan']];
 export const SENI = [['tunggal', 'Seni tunggal'], ['paket', 'Jurus paket']];
@@ -97,6 +105,10 @@ export const cekGugur = (p, sesi, status, kini) => sesi.some((s) => s.sabuk.incl
 
 // Alasan sertifikat belum bisa diunduh, atau '' bila sudah boleh.
 export const cukupPredikat = (k, min) => { const u = KATEGORI.map(([, a]) => a); return u.includes(k) && u.indexOf(k) <= u.indexOf(min); };
+export function statusSertifikat(p, h, gugur, u) {
+  if (gugur) return 'gugur'; if (!p.lunas) return 'bayar'; if (!h.lengkap) return 'lengkap'; if (!cukupPredikat(h.kategori, u.minSertifikat)) return 'remedi';
+  return p.sertifikat === h.kategori ? 'sudah' : 'siap'; // predikat yang berubah setelah diunduh dianggap siap lagi
+}
 export function halanganSertifikat(p, h, gugur, u) {
   if (gugur) return 'Tidak hadir (gugur).'; if (!p.lunas) return 'Belum bayar.'; if (!h.lengkap) return 'Nilai belum lengkap.';
   return cukupPredikat(h.kategori, u.minSertifikat) ? '' : `Predikat ${h.kategori} belum mencapai ${u.minSertifikat}. Remedi dahulu ke pelatih.`;

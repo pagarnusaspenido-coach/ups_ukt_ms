@@ -1,5 +1,5 @@
 // Peserta: absen dengan memindai kode QR di layar panitia.
-import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, rc, isi, rentang, modal, muatSkrip, galatHtml, kini, jam } from './state.js';
+import { F, S, $, esc, toast, pesanError, kerangka, judul, rd, rc, isi, rentang, modal, muatSkrip, galatHtml, kini, jam, tingkatUji } from './state.js';
 
 const { getDoc, getDocs, setDoc, serverTimestamp } = F;
 
@@ -22,7 +22,7 @@ export async function halamanAbsensiSaya(hasil) {
   else history.replaceState(null, '', '#/a/absensi');
   try {
     const p = S.peserta;
-    const sesi = (await getDocs(rc('absensi'))).docs.map(isi).filter((s) => s.sabuk.includes(p.sabuk)).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
+    const sesi = (await getDocs(rc('absensi'))).docs.map(isi).filter((s) => s.sabuk.includes(tingkatUji(p))).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
     const hd = await Promise.all(sesi.map((s) => getDoc(rd('absensi', s.id, 'hadir', S.peserta.id))));
     const t = kini();
     $('#main').innerHTML = `${judul('Absensi', 'Pindai kode QR yang ditampilkan panitia di lokasi ujian.')}${hasil ? `<div class="${hasil[0]}" role="status">${esc(hasil[1])}</div>` : ''}

@@ -1,9 +1,9 @@
 // Admin: sesi absensi dengan kode QR yang berganti setiap 30 detik.
-import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, hariIni, urutNama, namaRanting, rentang, waktuMs, kini, jam, tanya, muatSkrip, galatHtml, TINGKATAN } from './state.js';
+import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, rc, isi, sub, hariIni, urutNama, namaRanting, rentang, waktuMs, kini, jam, tanya, muatSkrip, galatHtml, TINGKATAN, tingkatUji } from './state.js';
 import { status } from './hadir.js';
 
 const { addDoc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, Timestamp, writeBatch } = F;
-export const centangTingkat = (pilih = TINGKATAN) => `<fieldset><legend>Tingkatan yang ikut</legend><div class="pilih-tk">${TINGKATAN.map((t) => `<label><input type="checkbox" name="tk" value="${t}" ${pilih.includes(t) ? 'checked' : ''}> ${t}</label>`).join('')}</div></fieldset>`;
+export const centangTingkat = (pilih = TINGKATAN) => `<fieldset><legend>Peserta yang naik ke</legend><div class="pilih-tk">${TINGKATAN.map((t) => `<label><input type="checkbox" name="tk" value="${t}" ${pilih.includes(t) ? 'checked' : ''}> ${t}</label>`).join('')}</div></fieldset>`;
 export const bacaTingkat = () => $$('input[name=tk]:checked').map((x) => x.value);
 export const isianWaktu = () => `<div class="row"><div><label for="tg">Tanggal</label><input id="tg" type="date" value="${S.ujian.tanggal && S.ujian.tanggal >= hariIni() ? S.ujian.tanggal : hariIni()}"></div><div><label for="jm">Jam mulai</label><input id="jm" type="time" value="08:00"></div><div><label for="js">Jam selesai</label><input id="js" type="time" value="09:00"></div></div>`;
 export function bacaWaktu() {
@@ -37,7 +37,7 @@ function absenManual(x) {
   let ps = [], hd = new Map();
   $('#main').innerHTML = `${judul(x.nama, `Absen manual · ${rentang(x)}`)}<p><a href="#/admin/absensi">Kembali ke daftar sesi</a></p><div class="card"><div class="baris"><h2>Daftar peserta</h2><span id="jml" class="muted"></span></div><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="gulir mt"><table><thead><tr><th>No.</th><th>Nama</th><th>Asal ranting</th><th>Naik ke</th><th>Kehadiran</th></tr></thead><tbody id="tb"></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`;
   const gambar = () => {
-    const t = ps.filter((p) => x.sabuk.includes(p.sabuk)), n = (s) => t.filter((p) => status(hd.get(p.id)) === s).length, q = $('#q').value.trim().toLowerCase(); $('#jml').textContent = `${n('present')} present, ${n('absen')} absen, ${n(null)} belum diisi`;
+    const t = ps.filter((p) => x.sabuk.includes(tingkatUji(p))), n = (s) => t.filter((p) => status(hd.get(p.id)) === s).length, q = $('#q').value.trim().toLowerCase(); $('#jml').textContent = `${n('present')} present, ${n('absen')} absen, ${n(null)} belum diisi`;
     $('#tb').innerHTML = t.map((p, i) => { const s = status(hd.get(p.id)); return p.nama.toLowerCase().includes(q) ? `<tr><td>${i + 1}</td><td>${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><div class="sw"><button data-id="${esc(p.id)}" data-s="present" aria-pressed="${s === 'present'}" class="${s === 'present' ? 'on-present' : ''}">Present</button><button data-id="${esc(p.id)}" data-s="absen" aria-pressed="${s === 'absen'}" class="${s === 'absen' ? 'on-absen' : ''}">Absen</button></div></td></tr>` : ''; }).join('') || '<tr><td colspan="5">Belum ada peserta untuk tingkatan ini.</td></tr>';
   };
   $('#q').oninput = gambar; $('#hps').onclick = () => hapusSesi(x.id);
@@ -59,9 +59,9 @@ export async function adminAbsensiDetail(sid) {
     <div class="card"><h2>Kehadiran <span id="jml" class="nilai-kanan"></span></h2><p class="muted">Tandai manual bila HP peserta bermasalah.</p><div class="gulir tinggi"><table><thead><tr><th>Nama</th><th>Ranting</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div></div>`;
   let ps = [], hd = new Map(), kode = '', ganti = 0, sibuk = false;
   const gambar = () => {
-    const t = ps.filter((p) => x.sabuk.includes(p.sabuk)); $('#jml').textContent = `${t.filter((p) => hd.has(p.id)).length} / ${t.length}`;
+    const t = ps.filter((p) => x.sabuk.includes(tingkatUji(p))); $('#jml').textContent = `${t.filter((p) => hd.has(p.id)).length} / ${t.length}`;
     const lewat = kini() > x.selesai.toMillis();
-    $('#tb').innerHTML = t.map((p) => { const h = hd.get(p.id); return `<tr><td>${esc(p.nama)}<div class="muted">${esc(p.sabuk)}</div></td><td>${esc(namaRanting(p.ranting))}</td><td><button class="kecil ${h ? 'hijau' : 'alt'}" data-id="${esc(p.id)}">${h ? 'Hadir ' + jam(h.waktu) : lewat ? 'Tidak hadir' : 'Belum hadir'}</button></td></tr>`; }).join('') || '<tr><td colspan="3">Belum ada peserta untuk tingkatan ini.</td></tr>';
+    $('#tb').innerHTML = t.map((p) => { const h = hd.get(p.id); return `<tr><td>${esc(p.nama)}<div class="muted">naik ke ${esc(tingkatUji(p))}</div></td><td>${esc(namaRanting(p.ranting))}</td><td><button class="kecil ${h ? 'hijau' : 'alt'}" data-id="${esc(p.id)}">${h ? 'Hadir ' + jam(h.waktu) : lewat ? 'Tidak hadir' : 'Belum hadir'}</button></td></tr>`; }).join('') || '<tr><td colspan="3">Belum ada peserta untuk tingkatan ini.</td></tr>';
   };
   sub(onSnapshot(rc('peserta'), (s) => { ps = s.docs.map(isi).sort(urutNama); gambar(); }, (e) => toast(pesanError(e), true)));
   sub(onSnapshot(rc('absensi', sid, 'hadir'), (s) => { hd = new Map(s.docs.map((y) => [y.id, isi(y)])); gambar(); }, (e) => toast(pesanError(e), true)));

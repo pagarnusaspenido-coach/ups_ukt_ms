@@ -1,7 +1,7 @@
 // Keadaan bersama, alamat koleksi ujian, jam server, dan kerangka halaman.
 import * as F from './firebase.js';
 import * as U from './util.js';
-import { lengkapiUjian, TINGKATAN } from './hitung.js';
+import { lengkapiUjian, TINGKATAN, SABUK_KINI, PEMULA } from './hitung.js';
 
 export { F };
 export * from './util.js';
@@ -104,3 +104,5 @@ export function muatSkrip(nama) {
 export const lencanaKat = (k) => (k ? `<span class="badge ${k}">${k}</span>` : '-');
 // Pilihan "naik ke": hanya tingkatan di atas sabuk sekarang.
 export const optNaik = (sabuk, v = '') => { const i = TINGKATAN.indexOf(sabuk), ds = i < 0 ? TINGKATAN : i === TINGKATAN.length - 1 ? [sabuk] : TINGKATAN.slice(i + 1), p = ds.includes(v) ? v : ds[0]; return ds.map((t) => `<option ${t === p ? 'selected' : ''}>${t}</option>`).join(''); };
+// Pilihan sabuk sekarang, termasuk Pemula.
+export const optSabukKini = (v = '') => SABUK_KINI.map((t) => `<option value="${t}" ${t === v ? 'selected' : ''}>${t === PEMULA ? 'Pemula (belum bersabuk)' : t}</option>`).join('');

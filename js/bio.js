@@ -1,5 +1,5 @@
 // Isian biodata peserta (dipakai pendaftaran mandiri, tambah manual, dan ubah data) serta pengambilan foto.
-import { F, $, esc, db, rd, toast, modal, kompresGambar, gambarAman, hariIni, WA_OK, TINGKATAN, optNaik, optRanting } from './state.js';
+import { F, $, esc, db, rd, toast, modal, kompresGambar, gambarAman, hariIni, WA_OK, optSabukKini, optNaik, optRanting } from './state.js';
 
 const { writeBatch } = F;
 export function bioHtml(v = {}, { kunci = false } = {}) {
@@ -8,7 +8,7 @@ export function bioHtml(v = {}, { kunci = false } = {}) {
     <label for="b_nama">Nama lengkap</label><input id="b_nama" maxlength="80" value="${esc(v.nama)}" ${kunci ? 'readonly' : ''}>
     <div class="row"><div><label for="b_tempat">Tempat lahir</label><input id="b_tempat" maxlength="60" value="${esc(v.tempatLahir)}"></div><div><label for="b_tgl">Tanggal lahir</label><input id="b_tgl" type="date" max="${hariIni()}" value="${esc(v.tglLahir)}"></div></div>
     <div class="row"><div><label for="b_ranting">Asal ranting/rayon</label><select id="b_ranting" ${kunci ? 'disabled' : ''}>${optRanting(v.ranting).replace('Semua ranting', '-- pilih ranting --')}</select></div>
-      <div><label for="b_sabuk">Sabuk sekarang</label><select id="b_sabuk" ${kunci && sb ? 'disabled' : ''}><option value="">-- pilih --</option>${TINGKATAN.map((t) => `<option ${t === sb ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div><label for="b_sabuk">Sabuk sekarang</label><select id="b_sabuk" ${kunci && sb ? 'disabled' : ''}><option value="">-- pilih --</option>${optSabukKini(sb)}</select></div>
       <div><label for="b_naik">Naik ke</label><select id="b_naik">${sb ? optNaik(sb, v.naikKe) : '<option value="">Pilih sabuk dahulu</option>'}</select></div></div>
     <div class="row"><div><label for="b_wa">No. WhatsApp</label><input id="b_wa" inputmode="tel" maxlength="20" value="${esc(v.noWa)}"></div><div><label for="b_alamat">Alamat</label><input id="b_alamat" maxlength="200" value="${esc(v.alamat)}"></div></div>`;
 }
