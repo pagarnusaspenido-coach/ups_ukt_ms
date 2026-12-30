@@ -176,7 +176,7 @@ service cloud.firestore {
     match /pengaturan/{id} { allow read: if masuk(); allow write: if admin(); }
     // Kunci API Gemini: hanya admin yang menulis; admin dan pelatih yang login boleh membaca (dipakai browser untuk memanggil Gemini). Atlet dan pengunjung tidak bisa.
     match /rahasia/{id} {
-      allow read: if admin() || pelatih();
+      allow read: if admin() || pelatih() || (id == 'gemini' && pengujiTes('tulis')); // penguji tes tulis: untuk analisa esai di aplikasi ujian
       allow create, update: if admin() && id == 'gemini' && request.resource.data.keys().hasOnly(['kunci', 'diperbarui'])
         && request.resource.data.kunci is string && request.resource.data.kunci.size() >= 20 && request.resource.data.kunci.size() <= 200;
       allow delete: if admin() && id == 'gemini';
@@ -249,6 +249,9 @@ service cloud.firestore {
             && request.resource.data.get('status', 'pending') == resource.data.get('status', 'pending')
             && hanyaUbah(['nama', 'tglLahir', 'jk', 'sabuk', 'profilLengkap'])
             && dasarAtletValid());
+      // Aplikasi ujian: admin menaikkan sabuk anggota yang lulus. Hanya kolom sabuk.
+      allow update: if admin() && hanyaUbah(['sabuk'])
+        && request.resource.data.sabuk in ['', 'Pemula', 'Dasar', 'Putih', 'Kuning', 'Merah', 'Biru', 'Cokelat', 'Hitam I', 'Hitam II', 'Hitam III'];
       allow delete: if admin();
 
       // Data pribadi: hanya admin, pelatih ranting yang sama, dan atlet yang bersangkutan.
@@ -512,16 +515,23 @@ service cloud.firestore {
     // =====================================================================
     // APLIKASI UJIAN (repo terpisah, database sama). Semua data ujian ada di koleksi ujian*, data MS CLUB tidak diubah.
     // Admin ujian = admin MS CLUB. Panitia = role 'panitia': hanya peserta, absensi, dan keuangan.
+    // Penguji = role 'penguji': hanya mengisi nilai tes yang dicentang admin (users/{uid}.tes).
     // Peserta = atlet MS CLUB (akun MS), atau role 'peserta' yang tidak punya akses apa pun di MS CLUB.
     // =====================================================================
     function panitia() { return adaProfil() && peran() == 'panitia'; }
     function staf() { return adaProfil() && peran() in ['admin', 'panitia']; }
+    function penguji() { return adaProfil() && peran() == 'penguji'; }
+    function pengujiTes(k) { return penguji() && k in profil().get('tes', []); }
     // Tambahan untuk koleksi users MS CLUB: membuat akun role panitia (hanya admin) dan role peserta.
     match /users/{uid} {
       allow create: if request.resource.data.keys().hasOnly(['nama', 'email', 'role', 'dibuatPada'])
         && teks(request.resource.data.nama, 80) && teks(request.resource.data.email, 120)
         && ((request.resource.data.role == 'peserta' && ((masuk() && request.auth.uid == uid) || staf()))
           || (request.resource.data.role == 'panitia' && admin()));
+      allow create: if admin() && request.resource.data.role == 'penguji'
+        && request.resource.data.keys().hasOnly(['nama', 'email', 'role', 'tes', 'dibuatPada'])
+        && teks(request.resource.data.nama, 80) && teks(request.resource.data.email, 120)
+        && request.resource.data.tes is list && request.resource.data.tes.hasOnly(['fisik', 'teknik', 'tunggal', 'paket', 'tulis']);
       allow list: if admin();
     }
     // Nama login peserta/panitia (kunci = hash nama) ke email akunnya.
@@ -534,7 +544,7 @@ service cloud.firestore {
     }
     match /ujian_pengaturan/{id} {
       allow read: if true; // penunjuk ujian aktif dan acuan jam server
-      allow write: if admin() || (id == 'jam' && staf());
+      allow write: if admin() || (id == 'jam' && (staf() || penguji()));
     }
     // Bank soal beserta kunci jawaban: hanya admin.
     match /ujian_soal/{id} { allow read, write: if admin(); }
@@ -558,7 +568,7 @@ service cloud.firestore {
       }
 
       match /peserta/{uid} {
-        allow read: if staf() || milik(uid);
+        allow read: if staf() || penguji() || milik(uid);
         // Mendaftar sendiri. Atlet MS CLUB: nama, ranting, dan sabuk harus sama dengan datanya di MS CLUB.
         allow create: if staf() || (masuk() && request.auth.uid == uid
           && get(/databases/$(database)/documents/ujian/$(pid)).data.pendaftaran == true
@@ -570,8 +580,7 @@ service cloud.firestore {
           && request.resource.data.daftarPada == request.time
           && ((adaAtlet(uid) && statusAtlet(uid) in ['pending', 'aktif', 'nonaktif'] && request.resource.data.asal == 'ms'
               && request.resource.data.nama == dataAtlet(uid).nama && request.resource.data.ranting == dataAtlet(uid).ranting
-              && (request.resource.data.sabuk == dataAtlet(uid).get('sabuk', '') || dataAtlet(uid).get('sabuk', '') == ''
-                || (request.resource.data.sabuk == 'Pemula' && dataAtlet(uid).get('sabuk', '') == 'Dasar')))
+              && (request.resource.data.sabuk == dataAtlet(uid).get('sabuk', '') || dataAtlet(uid).get('sabuk', '') == ''))
             || (!adaAtlet(uid) && request.resource.data.asal == 'mandiri'
               && exists(/databases/$(database)/documents/ranting/$(request.resource.data.ranting)))));
         // Peserta hanya bisa mengisi "naik ke" satu kali bila masih kosong.
@@ -581,7 +590,7 @@ service cloud.firestore {
 
         // bio/data: tanggal lahir, WhatsApp, alamat (hanya admin dan panitia). bio/foto: juga terlihat pemiliknya, untuk ID card.
         match /bio/{b} {
-          allow read: if staf() || (b == 'foto' && milik(uid));
+          allow read: if staf() || (b == 'foto' && (milik(uid) || penguji()));
           allow create: if staf() || (milik(uid)
             && ((b == 'foto' && request.resource.data.keys().hasOnly(['foto']) && teks(request.resource.data.foto, 120000))
               || (b == 'data' && request.resource.data.keys().hasOnly(['tempatLahir', 'tglLahir', 'noWa', 'alamat'])
@@ -602,25 +611,41 @@ service cloud.firestore {
           && request.resource.data.jumlah is number && request.resource.data.jumlah > 0 && request.resource.data.jumlah <= 1000000000
           && teks(request.resource.data.tanggal, 10) && teks(request.resource.data.kategori, 60) && teks(request.resource.data.keterangan, 200);
       }
-      // Gambaran karakter dari jawaban esai: hanya admin.
-      match /analisa/{uid} { allow read, write: if admin(); }
+      // Gambaran karakter dari jawaban esai: hanya admin dan penguji tes tulis.
+      match /analisa/{uid} { allow read, write: if admin() || pengujiTes('tulis'); }
 
       // Nilai: peserta hanya bisa melihat miliknya sendiri.
       match /nilai/{uid} {
         allow read: if admin() || milik(uid);
+        allow get: if penguji();
         allow write: if admin();
+        // Penguji hanya bisa mengubah tes yang ditugaskan. Hasil tes online tidak bisa ditimpa.
+        function nilaiLama() { return resource == null ? {} : resource.data; }
+        function kolomBerubah() { return request.resource.data.diff(nilaiLama()).affectedKeys(); }
+        function jurusBerubah() { return request.resource.data.get('jurus', {}).diff(nilaiLama().get('jurus', {})).affectedKeys(); }
+        allow create, update: if penguji()
+          && exists(/databases/$(database)/documents/ujian/$(pid)/peserta/$(uid))
+          && kolomBerubah().hasOnly(['fisik', 'teknik', 'jurus', 'tulis', 'oleh'])
+          && (!('fisik' in kolomBerubah()) || (pengujiTes('fisik') && request.resource.data.fisik is map))
+          && (!('teknik' in kolomBerubah()) || (pengujiTes('teknik') && request.resource.data.teknik is map))
+          && (!('jurus' in kolomBerubah()) || (jurusBerubah().hasOnly(['tunggal', 'paket'])
+            && (!('tunggal' in jurusBerubah()) || pengujiTes('tunggal'))
+            && (!('paket' in jurusBerubah()) || pengujiTes('paket'))))
+          && (!('tulis' in kolomBerubah()) || (pengujiTes('tulis')
+            && (nilaiLama().get('tulis', null) == null || nilaiLama().tulis.get('manual', false) == true)
+            && (request.resource.data.tulis == null || request.resource.data.tulis.manual == true)));
       }
 
       // Absensi: kode QR berganti berkala dan hanya admin yang bisa membacanya.
       match /absensi/{sid} {
-        allow read: if staf() || terdaftar();
+        allow read: if staf() || penguji() || terdaftar();
         allow write: if staf();
         function sesiHadir() { return get(/databases/$(database)/documents/ujian/$(pid)/absensi/$(sid)).data; }
         function kodeHadir() { return get(/databases/$(database)/documents/ujian/$(pid)/absensi/$(sid)/kode/aktif).data; }
 
         match /kode/{k} { allow read, write: if staf(); }
         match /hadir/{uid} {
-          allow read: if staf() || milik(uid);
+          allow read: if staf() || penguji() || milik(uid);
           allow create: if staf() || (terdaftar() && milik(uid)
             && request.resource.data.keys().hasOnly(['nama', 'ranting', 'sabuk', 'kode', 'waktu', 'oleh', 'status'])
             && request.resource.data.nama == pesertaSaya().nama
@@ -639,7 +664,7 @@ service cloud.firestore {
 
       // Tes tulis dan Kraepelin.
       match /tes/{tid} {
-        allow read: if admin() || terdaftar();
+        allow read: if admin() || penguji() || terdaftar();
         allow write: if admin();
         function dataTes() { return get(/databases/$(database)/documents/ujian/$(pid)/tes/$(tid)).data; }
         function kerjaSaya() { return get(/databases/$(database)/documents/ujian/$(pid)/tes/$(tid)/pengerjaan/$(idSaya())).data; }
@@ -653,7 +678,7 @@ service cloud.firestore {
         }
         // Lembar kerja. status: berjalan -> terkunci/dihentikan/selesai (peserta); terkunci -> diizinkan (hanya admin) -> berjalan.
         match /pengerjaan/{uid} {
-          allow read: if admin() || milik(uid);
+          allow read: if admin() || pengujiTes('tulis') || milik(uid);
           allow create: if admin() || (terdaftar() && milik(uid)
             && request.resource.data.keys().hasOnly(['nama', 'ranting', 'sabuk', 'status', 'jawaban', 'keluar', 'tambahan', 'mulaiPada', 'diperbarui'])
             && request.resource.data.nama == pesertaSaya().nama
@@ -665,6 +690,11 @@ service cloud.firestore {
             && request.resource.data.jawaban is map && request.resource.data.jawaban.size() == 0
             && request.resource.data.mulaiPada == request.time && request.resource.data.diperbarui == request.time
             && request.time >= dataTes().mulai && request.time <= dataTes().selesai);
+          // Penguji sebagai pengawas: hanya mengizinkan atau menghentikan peserta yang terkunci.
+          allow update: if pengujiTes('tulis') && resource.data.status == 'terkunci'
+            && hanyaUbah(['status', 'tambahan', 'dinilai', 'diperbarui']) && request.resource.data.status in ['diizinkan', 'dihentikan']
+            && request.resource.data.tambahan is number && request.resource.data.tambahan >= resource.data.tambahan
+            && request.resource.data.get('dinilai', false) == false;
           allow update: if admin()
             || (milik(uid) && resource.data.status == 'berjalan'
               && hanyaUbah(['status', 'jawaban', 'keluar', 'terkunciPada', 'selesaiPada', 'diperbarui'])
@@ -681,10 +711,20 @@ service cloud.firestore {
               && request.resource.data.diperbarui == request.time);
           allow delete: if admin();
         }
-        // Jawaban esai (tidak dinilai): dikirim satu kali setelah pilihan ganda selesai.
+        // Jawaban esai (tidak dinilai): dikirim peserta satu kali setelah pilihan ganda selesai (sesi manual: selama jam sesi),
+        // atau disalin admin/penguji dari kertas. Jawaban yang dikirim peserta sendiri tidak bisa diubah siapa pun.
         match /esai/{uid} {
-          allow read: if admin() || milik(uid);
-          allow create: if milik(uid) && kerjaSaya().status in ['selesai', 'dihentikan']
+          allow read: if admin() || pengujiTes('tulis') || milik(uid);
+          function salinan() {
+            let d = request.resource.data;
+            return (admin() || pengujiTes('tulis')) && d.keys().hasOnly(['jawaban', 'waktu', 'oleh'])
+              && d.jawaban is map && d.jawaban.size() <= 20 && d.waktu == request.time && d.oleh.u == request.auth.uid;
+          }
+          allow create: if salinan() && exists(/databases/$(database)/documents/ujian/$(pid)/peserta/$(uid));
+          allow update: if salinan() && resource.data.get('oleh', null) != null;
+          allow create: if milik(uid)
+            && ((dataTes().get('mode', 'online') == 'manual' && terdaftar() && tingkatUji() in dataTes().sabuk && request.time >= dataTes().mulai)
+              || kerjaSaya().status in ['selesai', 'dihentikan'])
             && request.resource.data.keys().hasOnly(['jawaban', 'waktu'])
             && request.resource.data.jawaban is map && request.resource.data.jawaban.size() <= 20
             && request.resource.data.waktu == request.time
