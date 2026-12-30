@@ -32,4 +32,6 @@ button.tautan{background:none;color:var(--biru);padding:0;margin:0;min-height:36
 .kartu-pv canvas{width:min(100%,320px);height:auto;border:1px solid var(--garis);border-radius:8px}.logo-kecil{display:inline-flex;align-items:center;gap:.4rem}.logo-kecil img{width:52px;height:52px;object-fit:contain}
 .modal{animation:none}.modal .aksi{margin-top:.8rem}.sw button[aria-pressed=true]{box-shadow:none}textarea{user-select:text;-webkit-user-select:text}
 tr[hidden]{display:none}@media(max-width:1180px) and (min-width:861px){.menu a{padding:.45rem .45rem;font-size:.88rem}}
+.grid-nilai{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.4rem 1rem}.isian-nilai input{font-size:1.5rem;font-weight:700;text-align:center;height:58px}.isian-nilai input.salah{border-color:var(--merah);background:#fef2f2}
+.nomor-besar{font-size:3rem;line-height:1;color:var(--navy);font-variant-numeric:tabular-nums}.orang{align-items:center}.orang .foto{width:96px;height:128px}#fid label{margin:0;flex-basis:100%}#fid input{font-size:1.5rem;font-weight:700}
 .pill,.badge{white-space:nowrap}td .muted{font-size:.8rem}
