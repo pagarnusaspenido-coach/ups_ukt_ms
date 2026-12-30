@@ -22,12 +22,13 @@ export async function halamanTesSaya(tipe, tid) {
   let versi = 0, data = null;
   const gambar = () => { const el = $('#isi'); if (!el || !data) return; const { ds, kj, es, gugur } = data; if (gugur) { el.innerHTML = tidakHadir; return; }
     el.innerHTML = ds.length ? ds.map((t, i) => { const k = kj[i] && kj[i].exists() ? kj[i].data() : null, w = kini(), buka = w >= t.mulai.toMillis() && w <= t.selesai.toMillis();
+      if (t.mode === 'manual') return `<div class="card baris"><div><h2>${esc(t.nama)}</h2><p class="muted">${rentang(t)}</p><p>Pilihan ganda dikerjakan di kertas. Soal esainya bisa diisi di sini.</p></div><div>${es[i] && es[i].exists() ? '<span class="pill pill-hijau">Esai terkirim</span>' : w >= t.mulai.toMillis() && w <= t.selesai.toMillis() + 7200000 ? `<a class="btn" href="#/a/${tipe}/${t.id}">Isi soal esai</a>` : `<span class="pill pill-abu">${w < t.mulai.toMillis() ? 'Belum dibuka' : 'Sudah ditutup'}</span>`}</div></div>`;
       return `<div class="card baris"><div><h2>${esc(t.nama)}</h2><p class="muted">${rentang(t)} · ${menit(t.durasiDetik)}${t.jumlahSoal ? ` · ${t.jumlahSoal[tingkatUji(S.peserta)] || 0} soal` : ''}</p></div>
         <div>${k && ['selesai', 'dihentikan'].includes(k.status) ? (es[i] && !es[i].exists() && w <= t.selesai.toMillis() + 7200000 ? `<a class="btn" href="#/a/${tipe}/${t.id}">Isi soal esai</a>` : labelStatus(k.status)) : k ? `<a class="btn" href="#/a/${tipe}/${t.id}">Lanjutkan</a>` : buka ? `<a class="btn" href="#/a/${tipe}/${t.id}">Buka tes</a>` : `<span class="pill pill-abu">${w < t.mulai.toMillis() ? 'Belum dibuka' : 'Sudah ditutup'}</span>`}</div></div>`; }).join('') : '<div class="card"><p>Belum ada tes untuk tingkatan Anda.</p></div>';
   };
   sub(onSnapshot(rc('tes'), async (s) => {
     const v = ++versi;
-    const ds = s.docs.map(isi).filter((t) => t.tipe === tipe && t.mode !== 'manual' && t.sabuk.includes(tingkatUji(S.peserta))).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
+    const ds = s.docs.map(isi).filter((t) => t.tipe === tipe && (t.mode !== 'manual' || esaiSaya(t).length) && t.sabuk.includes(tingkatUji(S.peserta))).sort((a, b) => a.mulai.toMillis() - b.mulai.toMillis());
     const [kj, es] = await Promise.all([Promise.all(ds.map((t) => getDoc(rd('tes', t.id, 'pengerjaan', S.peserta.id)).catch(() => null))), Promise.all(ds.map((t) => (esaiSaya(t).length ? getDoc(rd('tes', t.id, 'esai', S.peserta.id)).catch(() => null) : null)))]);
     const { gugur } = await hadirSaya().catch(() => ({ gugur: false })); if (v !== versi) return; data = { ds, kj, es, gugur }; gambar();
   }, (e) => { const el = $('#isi'); if (el) el.innerHTML = galatHtml(e); }));
@@ -41,6 +42,12 @@ async function halamanSatuTes(tipe, tid) {
   let t, paket = null, terakhir = null, ulang = 0, sesi = null; // sesi: tes yang sedang berjalan di layar ini
   try { const d = await getDoc(rd('tes', tid)); if (!d.exists()) throw new Error('Tes tidak ditemukan.'); t = isi(d); } catch (e) { $('#main').innerHTML = galatHtml(e); return; }
 
+  if (t.mode === 'manual') { // tes di kertas: di HP hanya mengisi esai
+    if ((await hadirSaya().catch(() => ({ gugur: false }))).gugur) { $('#main').innerHTML = tidakHadir; return; }
+    const w = kini(), e = await getDoc(rd('tes', tid, 'esai', p.id)).catch(() => null), q = esaiSaya(t);
+    if (!q.length || (e && e.exists()) || w < t.mulai.toMillis() || w > t.selesai.toMillis() + 7200000) { location.replace(`#/a/${tipe}`); return; }
+    layarEsai(q); return;
+  }
   // ----- layar di luar pengerjaan -----
   async function layarAwal() {
     if ((await hadirSaya().catch(() => ({ gugur: false }))).gugur) { $('#main').innerHTML = tidakHadir; return; }
@@ -79,7 +86,7 @@ async function halamanSatuTes(tipe, tid) {
   // Esai diisi setelah pilihan ganda terkirim. Tidak dinilai dan tidak dikunci, karena papan ketik HP mengubah ukuran layar.
   function layarEsai(q) {
     const kl = `ujian_esai_${tid}_${S.peserta.id}`; let lama = {}; try { lama = JSON.parse(localStorage.getItem(kl)) || {}; } catch (e) { /* abaikan */ }
-    $('#main').innerHTML = `<div class="kotak lebar"><div class="card"><h1>Soal esai</h1><p>Jawaban pilihan ganda sudah terkirim. Pertanyaan berikut tidak ada benar atau salahnya dan tidak memengaruhi nilai. Jawab dengan jujur memakai kata-katamu sendiri. Jawaban dibaca panitia, dan bisa diringkas dengan bantuan AI untuk pelatih.</p>
+    $('#main').innerHTML = `<div class="kotak lebar"><div class="card"><h1>Soal esai</h1><p>${t.mode === 'manual' ? 'Isi setelah lembar pilihan gandamu selesai.' : 'Jawaban pilihan ganda sudah terkirim.'} Pertanyaan berikut tidak ada benar atau salahnya dan tidak memengaruhi nilai. Jawab dengan jujur memakai kata-katamu sendiri. Jawaban dibaca panitia, dan bisa diringkas dengan bantuan AI untuk pelatih.</p>
       <form id="fe">${q.map((x, i) => `<label for="e${i}">${i + 1}. ${esc(x.soal)}</label><textarea id="e${i}" rows="4" maxlength="1500">${esc(lama['e' + i] || '')}</textarea>`).join('')}<button class="penuh">Kirim jawaban esai</button></form></div></div>`;
     const ambil = () => Object.fromEntries(q.map((x, i) => ['e' + i, $('#e' + i).value.trim()]));
     $('#fe').addEventListener('input', () => { try { localStorage.setItem(kl, JSON.stringify(ambil())); } catch (e) { /* abaikan */ } });

@@ -43,9 +43,10 @@ export async function buatAkunPeserta(p) {
   });
   return nama;
 }
-export async function buatAkunPanitia(nama, sandi) {
+// role: panitia atau penguji. tes: daftar tes yang boleh diisi penguji.
+export async function buatAkunPanitia(nama, sandi, role = 'panitia', tes = []) {
   const ref = await loginRef(nama); if ((await getDoc(ref)).exists()) throw new Error('Nama login ini sudah dipakai.');
-  await buat(nama, sandi, async (uid, email) => { const b = writeBatch(db); b.set(doc(db, 'users', uid), { nama, email, role: 'panitia', dibuatPada: serverTimestamp() }); b.set(ref, { uid, email, pid: '*' }); await b.commit(); });
+  await buat(nama, sandi, async (uid, email) => { const b = writeBatch(db); b.set(doc(db, 'users', uid), { nama, email, role, ...(role === 'penguji' ? { tes } : {}), dibuatPada: serverTimestamp() }); b.set(ref, { uid, email, pid: '*' }); await b.commit(); });
 }
 // Peserta baru mendaftar sendiri: akun dibuat di sesi ini, lalu langsung masuk.
 export async function daftarMandiri(nama) {

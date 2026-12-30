@@ -1,6 +1,7 @@
 // Admin: pengaturan ujian, dibagi per submenu.
-import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, muatUjian, KOMPONEN, FISIK, TEKNIK, SENI, TINGKATAN, UJIAN_BAWAAN, tanya, kompresGambar, gambarAman, unduhTeks, urutNama } from './state.js';
+import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, muatUjian, KOMPONEN, FISIK, TEKNIK, SENI, TINGKATAN, UJIAN_BAWAAN, tanya, kompresGambar, gambarAman, unduhTeks, urutNama, modal } from './state.js';
 import { mulaiPantau, sinkronJam } from './admin-tes.js';
+import { mulaiSabuk } from './sabuk-ms.js';
 import { muatSertifikat } from './sertifikat.js';
 import { muatKartu, gambarKartu, templatContoh, bacaTemplat, UKURAN_KARTU, latarKartu, tataSekarang, dataKartu, jumlahLogo } from './idcard.js';
 import { bagianPosisi, unduhPanduan } from './tata.js';
@@ -8,8 +9,8 @@ import { aturSertifikat } from './admin-sertifikat.js';
 import { buatAkunPanitia, loginRef } from './akun.js';
 
 const { doc, collection, getDocs, setDoc, updateDoc, serverTimestamp, query, where, writeBatch } = F;
-const SUB = [['', 'Pengaturan'], ['fisik', 'Fisik'], ['teknik', 'Teknik'], ['seni', 'Seni'], ['tulis', 'Tes tulis'], ['kraepelin', 'Kraepelin'], ['kartu', 'ID card'], ['sertifikat', 'Sertifikat'], ['panitia', 'Panitia']];
-async function aktifkan(pid) { await setDoc(doc(db, 'ujian_pengaturan', 'aktif'), { pid }); await muatUjian(pid); await sinkronJam(); mulaiPantau(); }
+const SUB = [['', 'Pengaturan'], ['fisik', 'Fisik'], ['teknik', 'Teknik'], ['seni', 'Seni'], ['tulis', 'Tes tulis'], ['kraepelin', 'Kraepelin'], ['kartu', 'ID card'], ['sertifikat', 'Sertifikat'], ['panitia', 'Panitia dan penguji']];
+async function aktifkan(pid) { await setDoc(doc(db, 'ujian_pengaturan', 'aktif'), { pid }); await muatUjian(pid); await sinkronJam(); mulaiPantau(); mulaiSabuk(); }
 const num = (id, t, v, min, max, ket = '') => `<div><label for="${id}">${t}</label><input id="${id}" type="number" min="${min}" max="${max}" step="any" value="${v}">${ket ? `<span class="muted">${ket}</span>` : ''}</div>`;
 async function simpan(data) { await updateDoc(doc(db, 'ujian', S.pid), data); await muatUjian(); toast('Pengaturan tersimpan.'); }
 // Pasang tombol simpan dengan penanganan galat yang sama.
@@ -99,11 +100,28 @@ async function kartu() {
   ps = bagianPosisi($('#ps'), k, { ukuran: UKURAN_KARTU, latar: latarKartu, tata: tataSekarang, data: () => dataKartu(contoh), jumlahLogo, saatUbah: gambar });
 }
 
-// ---------- akun panitia ----------
+// ---------- akun panitia dan penguji ----------
+const centangTes = (nama, v = []) => `<div class="pilih-tk">${KOMPONEN.map(([k, n]) => `<label class="centang"><input type="checkbox" name="${nama}" value="${k}" ${v.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>`;
 async function panitia() {
-  let ds = []; const muat = async () => { ds = (await getDocs(query(collection(db, 'users'), where('role', '==', 'panitia')))).docs.map((d) => ({ id: d.id, ...d.data() })).sort(urutNama); $('#lp').innerHTML = ds.map((x) => `<div class="baris butir"><b>${esc(x.nama)}</b><button class="kecil alt" data-hp="${esc(x.id)}">Hapus</button></div>`).join('') || '<p>Belum ada akun panitia.</p>'; };
-  $('#isi').innerHTML = `<div class="grid g2"><form id="fa" class="card"><h2>Tambah akun panitia</h2><p>Panitia hanya bisa membuka Peserta, Absensi, dan Keuangan.</p><label for="pn">Nama login</label><input id="pn" maxlength="40" value="Panitia1" autocomplete="off"><label for="pp">Kata sandi</label><input id="pp" autocomplete="off" minlength="8"><p class="muted">Ketik sendiri kata sandinya. Kata sandi tidak ditulis di program karena isi repository GitHub bisa dibaca siapa pun.</p><button type="submit">Buat akun</button></form><div class="card"><h2>Akun panitia</h2><div id="lp"></div><p class="muted">Untuk mengganti kata sandi panitia, hapus akunnya lalu buat lagi.</p></div></div>`;
-  saat('#fa', async () => { const n = $('#pn').value.trim(), p = $('#pp').value; if (!/[a-z]/i.test(n)) throw new Error('Isi nama login.'); if (p.length < 8) throw new Error('Kata sandi minimal 8 karakter.'); await buatAkunPanitia(n, p); $('#fa').reset(); $('#pn').value = ''; toast(`Akun ${n} dibuat.`); await muat(); });
-  $('#lp').onclick = async (e) => { const x = ds.find((y) => y.id === e.target.dataset.hp); if (!x || !await tanya(`<h3>Hapus akun ${esc(x.nama)}?</h3><p>Akun ini langsung kehilangan akses.</p>`, 'Hapus akun', 'bahaya')) return; try { const b = writeBatch(db); b.delete(doc(db, 'users', x.id)); b.delete(await loginRef(x.nama)); await b.commit(); toast('Akun panitia dihapus.'); await muat(); } catch (er) { toast(pesanError(er), true); } };
+  let ds = []; const u = collection(db, 'users'), namaTes = (x) => KOMPONEN.filter(([k]) => (x.tes || []).includes(k)).map(([, n]) => n).join(', ') || 'belum ada tes';
+  const muat = async () => {
+    ds = (await Promise.all(['panitia', 'penguji'].map((r) => getDocs(query(u, where('role', '==', r)))))).flatMap((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).sort(urutNama); if (!$('#lp')) return;
+    $('#lp').innerHTML = ds.map((x) => `<div class="baris butir"><div><b>${esc(x.nama)}</b><div class="muted">${x.role === 'penguji' ? `Penguji: ${namaTes(x)}` : 'Panitia'}</div></div><div class="aksi">${x.role === 'penguji' ? `<button class="kecil alt" data-ut="${esc(x.id)}">Ubah tes</button>` : ''}<button class="kecil alt" data-hp="${esc(x.id)}">Hapus</button></div></div>`).join('') || '<p>Belum ada akun.</p>';
+  };
+  $('#isi').innerHTML = `<div class="grid g2"><form id="fa" class="card"><h2>Tambah akun</h2><label for="rl">Tugas</label><select id="rl"><option value="panitia">Panitia</option><option value="penguji">Penguji</option></select><p id="kr"></p><fieldset id="ts" hidden><legend>Tes yang boleh diisi</legend>${centangTes('ts')}</fieldset><label for="pn">Nama login</label><input id="pn" maxlength="40" autocomplete="off"><label for="pp">Kata sandi</label><input id="pp" autocomplete="off" minlength="8"><p class="muted">Ketik sendiri kata sandinya. Kata sandi tidak ditulis di program karena isi repository GitHub bisa dibaca siapa pun.</p><button type="submit">Buat akun</button></form><div class="card"><h2>Daftar akun</h2><div id="lp"></div><p class="muted">Untuk mengganti kata sandi, hapus akunnya lalu buat lagi.</p></div></div>`;
+  const peran = () => { const j = $('#rl').value === 'penguji'; $('#ts').hidden = !j; $('#kr').textContent = j ? 'Penguji mengetik ID peserta, lalu mengisi nilainya. Pakai nama asli penguji, karena namanya tercatat di setiap nilai.' : 'Panitia hanya bisa membuka Peserta, Absensi, dan Keuangan.'; }; $('#rl').onchange = peran; peran();
+  const terpilih = (n, r) => $$(`input[name=${n}]:checked`, r).map((x) => x.value);
+  saat('#fa', async () => {
+    const n = $('#pn').value.trim(), p = $('#pp').value, r = $('#rl').value, t = terpilih('ts', $('#fa')); if (!/[a-z]/i.test(n)) throw new Error('Isi nama login.'); if (p.length < 8) throw new Error('Kata sandi minimal 8 karakter.'); if (r === 'penguji' && !t.length) throw new Error('Centang minimal satu tes untuk penguji.');
+    await buatAkunPanitia(n, p, r, t); $('#pn').value = ''; $('#pp').value = ''; toast(`Akun ${n} dibuat.`); await muat();
+  });
+  $('#lp').onclick = async (e) => {
+    const { hp, ut } = e.target.dataset, x = ds.find((y) => y.id === (hp || ut)); if (!x) return;
+    if (ut) {
+      const m = modal(`<h3>Tes yang diisi ${esc(x.nama)}</h3>${centangTes('tu', x.tes)}<div class="aksi"><button type="button" id="uy">Simpan</button><button type="button" class="alt" id="ub">Batal</button></div>`, { lebar: 440 }); $('#ub', m.kotak).onclick = m.tutup;
+      $('#uy', m.kotak).onclick = async () => { const t = terpilih('tu', m.kotak); if (!t.length) { toast('Centang minimal satu tes.', true); return; } try { await updateDoc(doc(db, 'users', x.id), { tes: t }); m.tutup(); toast('Tersimpan. Berlaku setelah penguji memuat ulang halamannya.'); await muat(); } catch (er) { toast(pesanError(er), true); } }; return;
+    }
+    if (!await tanya(`<h3>Hapus akun ${esc(x.nama)}?</h3><p>Akun ini langsung kehilangan akses. Nilai yang sudah diisinya tetap ada.</p>`, 'Hapus akun', 'bahaya')) return; try { const b = writeBatch(db); b.delete(doc(db, 'users', x.id)); b.delete(await loginRef(x.nama)); await b.commit(); toast('Akun dihapus.'); await muat(); } catch (er) { toast(pesanError(er), true); }
+  };
   try { await muat(); } catch (e) { toast(pesanError(e), true); }
 }

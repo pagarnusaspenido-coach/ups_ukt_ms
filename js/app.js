@@ -7,10 +7,14 @@ import { halamanTesSaya } from './peserta-tes.js';
 import { adminPeserta } from './admin-peserta.js';
 import { adminAbsensi, adminAbsensiDetail } from './admin-absensi.js';
 import { adminNilai } from './admin-nilai.js';
-import { adminTes, adminTesDetail, adminSoal, mulaiPantau, hentikanPantau, sinkronJam } from './admin-tes.js';
+import { adminTes, adminTesDetail, adminSoal, adminSalinEsai, mulaiPantau, hentikanPantau, sinkronJam } from './admin-tes.js';
 import { adminRekap } from './admin-rekap.js';
 import { adminAtur } from './admin-atur.js';
 import { adminKeuangan } from './admin-keuangan.js';
+import { halamanPenguji, tesPenguji } from './penguji.js';
+import { hentikanCari } from './cari-id.js';
+import { hentikanSuara } from './suara.js';
+import { mulaiSabuk, hentikanSabuk } from './sabuk-ms.js';
 
 const { doc, getDoc } = F;
 const TUJUAN = 'ujian_tujuan'; // alamat QR yang dibuka sebelum login
@@ -22,7 +26,8 @@ export async function mulai(user) {
     const p = await getDoc(doc(db, 'users', user.uid));
     S.prof = p.exists() ? p.data() : { nama: '', email: user.email, role: 'peserta' };
     const role = S.prof.role;
-    if (role === 'admin' || role === 'panitia') { S.kedudukan = role; if (S.pid) await sinkronJam(); if (role === 'admin' && S.pid) mulaiPantau(); }
+    if (role === 'admin' || role === 'panitia') { S.kedudukan = role; if (S.pid) await sinkronJam(); if (role === 'admin' && S.pid) { mulaiPantau(); mulaiSabuk(); } }
+    else if (role === 'penguji') { S.kedudukan = role; if (S.pid && (S.prof.tes || []).includes('tulis')) { await sinkronJam(); mulaiPantau(); } }
     else if (role === 'anggota' || role === 'peserta') {
       S.kedudukan = 'peserta'; let id = user.uid;
       if (role === 'anggota') {
@@ -42,7 +47,7 @@ export async function mulai(user) {
   rute();
 }
 async function keluar(pesan = '') {
-  hentikanPantau(); clearSubs();
+  hentikanPantau(); hentikanSabuk(); hentikanCari(); clearSubs();
   S.user = null; S.prof = null; S.kedudukan = null; S.atlet = null; S.peserta = null;
   pesanMasuk.teks = pesan; pesanMasuk.err = !!pesan;
   await F.signOut(auth); location.hash = '#/masuk'; rute();
@@ -50,7 +55,7 @@ async function keluar(pesan = '') {
 
 async function rute() {
   if (S.tesAktif) return; // saat tes berjalan, perpindahan halaman ditangani pengaman tes
-  clearSubs();
+  clearSubs(); hentikanSuara();
   const [p1 = '', p2, p3] = location.hash.replace(/^#\/?/, '').split('/');
   try {
     if (p1 === 'keluar') return await keluar();
@@ -73,14 +78,20 @@ async function rute() {
       }
       if (adm && p1 === 'admin') switch (p2) {
         case 'fisik': case 'teknik': case 'seni': return adminNilai(p2);
-        case 'tulis': return p3 === 'soal' ? adminSoal('pg') : p3 === 'esai' ? adminSoal('esai') : p3 ? adminTesDetail('tulis', p3) : adminTes('tulis');
+        case 'tulis': return p3 === 'soal' ? adminSoal('pg') : p3 === 'esai' ? adminSoal('esai') : p3 === 'salin' ? adminSalinEsai() : p3 ? adminTesDetail('tulis', p3) : adminTes('tulis');
         case 'kraepelin': if (S.ujian.krpAktif) return p3 ? adminTesDetail('kraepelin', p3) : adminTes('kraepelin'); break;
         case 'rekap': return adminRekap();
         default:
       }
       location.replace(beranda()); return undefined;
     }
-    if (S.kedudukan === 'lain') return kerangka(`<div class="kotak"><div class="card"><h2>Akun ini bukan akun peserta</h2><p>Aplikasi ujian dipakai oleh admin, panitia, dan peserta. Akun pelatih dan operator tetap digunakan di aplikasi ${esc(S.web.namaTim)}.</p><a class="btn alt" href="#/keluar">Keluar</a></div></div>`);
+    if (S.kedudukan === 'penguji') {
+      const ds = tesPenguji();
+      if (!S.pid || !ds.length) return kerangka(`<div class="kotak"><div class="card"><h2>${S.pid ? 'Belum ada tes yang ditugaskan' : 'Belum ada ujian yang dibuka'}</h2><p>${S.pid ? 'Minta admin mencentang tes yang Anda uji di Pengaturan, Panitia dan penguji. Setelah itu muat ulang halaman ini.' : 'Halaman penguji muncul setelah admin membuat ujian.'}</p></div></div>`);
+      if (p1 === 'p' && ds.some(([k]) => k === p2)) return halamanPenguji(p2, p3);
+      location.replace(beranda()); return undefined;
+    }
+    if (S.kedudukan === 'lain') return kerangka(`<div class="kotak"><div class="card"><h2>Akun ini bukan akun peserta</h2><p>Aplikasi ujian dipakai oleh admin, panitia, penguji, dan peserta. Akun pelatih dan operator tetap digunakan di aplikasi ${esc(S.web.namaTim)}.</p><a class="btn alt" href="#/keluar">Keluar</a></div></div>`);
     if (S.prof.wajibGantiSandi) return halamanGantiSandi();
     if (!S.pid) return kerangka('<div class="kotak"><div class="card"><h2>Belum ada ujian yang dibuka</h2><p>Akun Anda sudah siap. Pendaftaran muncul di sini setelah panitia membuka ujian.</p><button id="segar">Periksa lagi</button></div></div>'), $('#segar').addEventListener('click', () => location.reload());
     if (!S.peserta) return S.atlet ? halamanDaftarUjian() : halamanDaftar();

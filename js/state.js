@@ -1,7 +1,7 @@
 // Keadaan bersama, alamat koleksi ujian, jam server, dan kerangka halaman.
 import * as F from './firebase.js';
 import * as U from './util.js';
-import { lengkapiUjian, TINGKATAN, SABUK_KINI, PEMULA } from './hitung.js';
+import { lengkapiUjian, TINGKATAN, SABUK_KINI, PEMULA, KOMPONEN } from './hitung.js';
 
 export { F };
 export * from './util.js';
@@ -14,7 +14,7 @@ export const LOGO_BAWAAN = 'data:image/svg+xml;utf8,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#12315c"/><text x="32" y="41" font-family="Arial,sans-serif" font-weight="800" font-size="25" text-anchor="middle" fill="#fff">MS</text></svg>');
 
 export const S = {
-  user: null, prof: null, atlet: null, kedudukan: null, // kedudukan: admin | panitia | peserta | lain
+  user: null, prof: null, atlet: null, kedudukan: null, // kedudukan: admin | panitia | penguji | peserta | lain
   ranting: [], web: { namaTim: 'MS CLUB', logo: '' },
   pid: null, ujian: null, peserta: null, // ujian yang aktif dan data pendaftaran peserta
   subs: [], rute: () => {}, sibuk: false, tesAktif: false, terkunci: 0, geser: 0,
@@ -45,19 +45,21 @@ export async function muatUjian(pid = S.pid) {
   if (u.exists()) S.ujian = lengkapiUjian(u.data()); else S.pid = null;
 }
 
+const menuPenguji = () => KOMPONEN.filter(([k]) => ((S.prof || {}).tes || []).includes(k)); // tes yang ditugaskan admin
 export const staf = () => ['admin', 'panitia'].includes(S.kedudukan);
 export function menuPeran() {
   const krp = S.ujian && S.ujian.krpAktif;
   if (S.kedudukan === 'admin') return S.pid ? [['admin/peserta', 'Peserta'], ['admin/absensi', 'Absensi'], ['admin/fisik', 'Fisik'], ['admin/teknik', 'Teknik'], ['admin/seni', 'Seni'], ['admin/tulis', 'Tes tulis'], ...(krp ? [['admin/kraepelin', 'Kraepelin']] : []), ['admin/rekap', 'Rekap'], ['admin/keuangan', 'Keuangan'], ['admin/atur', 'Pengaturan']] : [['admin/atur', 'Pengaturan']];
   if (S.kedudukan === 'panitia') return S.pid ? [['admin/peserta', 'Peserta'], ['admin/absensi', 'Absensi'], ['admin/keuangan', 'Keuangan']] : [];
+  if (S.kedudukan === 'penguji') return S.pid ? menuPenguji().map(([k, n]) => [`p/${k}`, n]) : [];
   if (S.kedudukan === 'peserta' && S.peserta) return [['a/profil', 'Profil'], ['a/absensi', 'Absensi'], ['a/tulis', 'Tes tulis'], ...(krp ? [['a/kraepelin', 'Kraepelin']] : []), ['a/nilai', 'Nilai dan rekap']];
   return [];
 }
-export const beranda = () => (S.kedudukan === 'admin' && !S.pid ? '#/admin/atur' : staf() ? '#/admin/peserta' : '#/a/profil');
+export const beranda = () => (S.kedudukan === 'admin' && !S.pid ? '#/admin/atur' : staf() ? '#/admin/peserta' : S.kedudukan === 'penguji' ? `#/p/${(menuPenguji()[0] || ['kosong'])[0]}` : '#/a/profil');
 
 export function kerangka(html, aktif = '') {
   const menu = menuPeran().map(([h, t]) => `<a href="#/${h}" class="${aktif === h ? 'on' : ''}">${t}</a>`).join('');
-  const kanan = S.user ? `<span class="pengguna">${esc(S.prof ? S.prof.nama : '')}<small>${{ admin: 'Admin', panitia: 'Panitia', peserta: 'Peserta' }[S.kedudukan] || ''}</small></span><a href="#/keluar" class="btn-nav alt">Keluar</a>` : '<a href="#/masuk" class="btn-nav">Masuk</a><a href="#/daftar" class="btn-nav alt">Daftar</a>';
+  const kanan = S.user ? `<span class="pengguna">${esc(S.prof ? S.prof.nama : '')}<small>${{ admin: 'Admin', panitia: 'Panitia', penguji: 'Penguji', peserta: 'Peserta' }[S.kedudukan] || ''}</small></span><a href="#/keluar" class="btn-nav alt">Keluar</a>` : '<a href="#/masuk" class="btn-nav">Masuk</a><a href="#/daftar" class="btn-nav alt">Daftar</a>';
   $('#app').innerHTML = `<header class="nav"><div class="nav-in">
       <a class="brand" href="${S.user ? beranda() : '#/masuk'}"><img src="${esc(logoUrl())}" alt="" class="logo"><span>Ujian ${esc(S.web.namaTim || 'MS CLUB')}</span></a>
       <button type="button" class="burger" id="burger" aria-label="Menu" aria-expanded="false"><i></i><i></i><i></i></button>
@@ -73,7 +75,7 @@ export function kerangka(html, aktif = '') {
 export function lencanaKunci() {
   U.$$('#menu .lencana').forEach((x) => x.remove());
   for (const t of ['tulis', 'kraepelin']) {
-    const n = (S.terkunciPer || {})[t], a = $(`#menu a[href="#/admin/${t}"]`);
+    const n = (S.terkunciPer || {})[t], a = $(`#menu a[href="#/admin/${t}"], #menu a[href="#/p/${t}"]`);
     if (n && a) a.insertAdjacentHTML('beforeend', `<span class="lencana">${n}</span>`);
   }
 }

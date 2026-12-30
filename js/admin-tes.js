@@ -5,6 +5,9 @@ import { optTingkat } from './admin-peserta.js';
 import { labelStatus, menit } from './peserta-tes.js';
 import { dialogEsai } from './admin-esai.js';
 import { pantauHadir } from './hadir.js';
+import { catatOleh, teksOleh, tanyaTimpa } from './nilai-simpan.js';
+import { cariHtml, pasangCari } from './cari-id.js';
+import { isianEsai } from './esai-manual.js';
 
 const { doc, collection, getDoc, getDocs, getDocFromServer, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch } = F;
 const soalRef = (...p) => (p.length ? doc(db, 'ujian_soal', ...p) : collection(db, 'ujian_soal'));
@@ -25,7 +28,7 @@ export function mulaiPantau() {
     P.tes = new Map(s.docs.map((x) => [x.id, isi(x)]));
     P.stopTes.forEach((f, id) => { if (!P.tes.has(id)) { f(); P.stopTes.delete(id); P.kerja.delete(id); } });
     P.tes.forEach((t, id) => {
-      if (P.stopTes.has(id) || t.mode === 'manual') return; let awal = true;
+      if (P.stopTes.has(id) || t.mode === 'manual' || (S.kedudukan !== 'admin' && t.tipe !== 'tulis')) return; let awal = true;
       P.stopTes.set(id, onSnapshot(rc('tes', id, 'pengerjaan'), (q) => {
         const lama = P.kerja.get(id); const m = new Map(q.docs.map((x) => [x.id, isi(x)])); P.kerja.set(id, m);
         m.forEach((k, uid) => { if (!awal && k.status === 'terkunci' && (!lama || !lama.get(uid) || lama.get(uid).status !== 'terkunci')) toast(`${k.nama} keluar dari halaman ${t.nama}. Buka menu tes untuk mengizinkan.`, true); });
@@ -39,6 +42,7 @@ export function mulaiPantau() {
 const batasMs = (t, k) => k.mulaiPada.toMillis() + (t.durasiDetik + (k.tambahan || 0)) * 1000;
 // Menutup tes yang waktunya habis dan menilai yang sudah selesai. Kunci jawaban tidak pernah dikirim ke peserta.
 async function periksa(tid) {
+  if (S.kedudukan !== 'admin') return; // penguji hanya mengawasi; penilaian memakai kunci jawaban
   const t = P.tes.get(tid), m = P.kerja.get(tid); if (!t || !m) return;
   for (const [uid, k] of m) {
     const id = `${tid}/${uid}`; if (P.proses.has(id)) continue;
@@ -69,7 +73,7 @@ async function izinkan(tid, uid) {
   await updateDoc(rd('tes', tid, 'pengerjaan', uid), { status: 'diizinkan', tambahan: (k.tambahan || 0) + ganti, dinilai: false, diperbarui: serverTimestamp() });
 }
 const dengar = (f) => { P.dengar.add(f); sub(() => P.dengar.delete(f)); f(); };
-const tabTulis = (a) => `<div class="tab"><a href="#/admin/tulis" class="${a === 'sesi' ? 'on' : ''}">Sesi tes</a><a href="#/admin/tulis/soal" class="${a === 'pg' ? 'on' : ''}">Soal pilihan ganda</a><a href="#/admin/tulis/esai" class="${a === 'esai' ? 'on' : ''}">Soal esai</a></div>`;
+const tabTulis = (a) => `<div class="tab"><a href="#/admin/tulis" class="${a === 'sesi' ? 'on' : ''}">Sesi tes</a><a href="#/admin/tulis/soal" class="${a === 'pg' ? 'on' : ''}">Soal pilihan ganda</a><a href="#/admin/tulis/esai" class="${a === 'esai' ? 'on' : ''}">Soal esai</a><a href="#/admin/tulis/salin" class="${a === 'salin' ? 'on' : ''}">Isi jawaban esai</a></div>`;
 
 // Panel "keluar dari halaman tes" dengan tombol izinkan/tidak.
 function panelTerkunci(tipe, tid) {
@@ -91,18 +95,20 @@ function pasangAksi() {
 }
 
 // ---------------- sesi tes ----------------
+const salinanEsai = (esai, sabuk) => esai.filter((q) => !q.sabuk || sabuk.includes(q.sabuk)).map((q) => ({ soal: q.soal, sabuk: q.sabuk || '' }));
 export function adminTes(tipe) {
   const tulis = tipe === 'tulis';
   kerangka(`${judul(tulis ? 'Tes tulis' : 'Kraepelin', tulis ? 'Setiap peserta hanya menerima soal sesuai tingkatan "naik ke".' : 'Tes tambahan berbasis waktu. Hasilnya terpisah dari nilai akhir.')}${tulis ? tabTulis('sesi') : ''}<div id="kunci"></div>
-    <div class="grid g2"><div class="card"><h2>Buat sesi tes</h2><form id="fs"><label for="nm">Nama sesi</label><input id="nm" maxlength="80" value="${tulis ? 'Tes tulis' : 'Tes Kraepelin'}">${tulis ? '<fieldset><legend>Cara penilaian</legend><label class="centang"><input type="radio" name="md" value="online" checked> Online: dikerjakan peserta dan dinilai otomatis</label><label class="centang"><input type="radio" name="md" value="manual"> Manual: admin mengisi jumlah jawaban benar</label></fieldset>' : ''}${isianWaktu()}
+    <div class="grid g2"><div class="card"><h2>Buat sesi tes</h2><form id="fs"><label for="nm">Nama sesi</label><input id="nm" maxlength="80" value="${tulis ? 'Tes tulis' : 'Tes Kraepelin'}">${tulis ? '<fieldset><legend>Cara penilaian</legend><label class="centang"><input type="radio" name="md" value="online" checked> Online: dikerjakan peserta dan dinilai otomatis</label><label class="centang"><input type="radio" name="md" value="manual"> Manual: dikerjakan di kertas, admin atau penguji mengisi jumlah jawaban benar</label></fieldset>' : ''}${isianWaktu()}
       ${tulis ? '<div id="kdr"><label for="dr">Lama mengerjakan (menit)</label><input id="dr" type="number" min="1" max="300" value="30"></div>' : '<div class="row"><div><label for="lj">Jumlah lajur</label><input id="lj" type="number" min="1" max="60" value="${S.ujian.krp.lajur}"></div><div><label for="dl">Detik per lajur</label><input id="dl" type="number" min="5" max="120" value="${S.ujian.krp.detik}"></div></div><p class="muted" id="tot"></p>'}
-      ${centangTingkat(tulis ? [] : TINGKATAN)}${tulis ? '<p class="muted" id="cek">Menghitung soal...</p>' : ''}<button>Buat sesi tes</button></form></div>
+      ${centangTingkat(tulis ? [] : TINGKATAN)}${tulis ? '<p class="muted" id="cek">Menghitung soal...</p><p class="muted" id="cem" hidden></p>' : ''}<button>Buat sesi tes</button></form></div>
     <div class="card"><h2>Daftar sesi</h2><div id="isi"></div></div></div>`, `admin/${tipe}`);
   pasangAksi(); let soal = null, esai = [];
   if (tulis) getDocs(soalRef()).then((s) => {
     const semua = s.docs.map(isi); soal = semua.filter((q) => q.jenis !== 'esai').sort((a, b) => (a.urut || 0) - (b.urut || 0)); esai = semua.filter((q) => q.jenis === 'esai').sort((a, b) => (a.urut || 0) - (b.urut || 0)); if (!$('#cek')) return;
     $$('input[name=tk]').forEach((c) => { const n = soal.filter((q) => q.sabuk === c.value).length; c.dataset.n = n; c.parentElement.append(` (${n} soal)`); });
-    const mode = () => { const man = $('input[name=md]:checked').value === 'manual'; $('#kdr').hidden = man; $$('input[name=tk]').forEach((c) => { c.disabled = !man && !Number(c.dataset.n); if (c.disabled) c.checked = false; }); $('#cek').hidden = man; }; $$('input[name=md]').forEach((r) => { r.onchange = mode; }); mode();
+    const mode = () => { const man = $('input[name=md]:checked').value === 'manual'; $('#kdr').hidden = man; $$('input[name=tk]').forEach((c) => { c.disabled = !man && !Number(c.dataset.n); if (c.disabled) c.checked = false; }); $('#cek').hidden = man; $('#cem').hidden = !man; }; $$('input[name=md]').forEach((r) => { r.onchange = mode; }); mode();
+    $('#cem').textContent = esai.length ? 'Soal esai ikut disalin ke sesi ini. Peserta yang membawa HP bisa mengisinya sendiri di menu Tes tulis selama jam sesi, yang lain disalin lewat tab Isi jawaban esai.' : 'Bank soal esai masih kosong.';
     $('#cek').innerHTML = soal.length ? `${esai.length} soal esai ikut ditampilkan setelah pilihan ganda.` + ' ' + 'Tingkatan tanpa soal tidak bisa dipilih. Soal disalin saat sesi dibuat, jadi perubahan bank soal sesudahnya tidak mengubah sesi ini.' : 'Bank soal masih kosong. <a href="#/admin/tulis/soal">Tambahkan soal dahulu</a>.';
   }).catch((e) => toast(pesanError(e), true));
   else { const tot = () => { const d = $('#lj').value * $('#dl').value; $('#tot').textContent = `Lama tes ${menit(d)}.`; }; $('#lj').oninput = tot; $('#dl').oninput = tot; tot(); }
@@ -112,10 +118,10 @@ export function adminTes(tipe) {
     try {
       const w = bacaWaktu(), sabuk = bacaTingkat(), nama = $('#nm').value.trim(); if (!nama || !sabuk.length) throw new Error('Isi nama sesi dan pilih minimal satu tingkatan.');
       const btch = writeBatch(db), ref = doc(rc('tes')); const data = { tipe, nama, ...w, sabuk, dibuatPada: serverTimestamp() };
-      if (tulis && $('input[name=md]:checked').value === 'manual') Object.assign(data, { mode: 'manual', durasiDetik: 0 });
+      if (tulis && $('input[name=md]:checked').value === 'manual') { if (!soal) throw new Error('Bank soal belum selesai dimuat.'); Object.assign(data, { mode: 'manual', durasiDetik: 0, esai: salinanEsai(esai, sabuk) }); }
       else if (tulis) {
         const m = Number($('#dr').value); if (!Number.isInteger(m) || m < 1 || m > 300) throw new Error('Lama mengerjakan 1 sampai 300 menit.'); if (!soal) throw new Error('Bank soal belum selesai dimuat.');
-        data.durasiDetik = m * 60; data.mode = 'online'; data.jumlahSoal = {}; data.esai = esai.filter((q) => !q.sabuk || sabuk.includes(q.sabuk)).map((q) => ({ soal: q.soal, sabuk: q.sabuk || '' }));
+        data.durasiDetik = m * 60; data.mode = 'online'; data.jumlahSoal = {}; data.esai = salinanEsai(esai, sabuk);
         for (const s of sabuk) {
           const q = soal.filter((x) => x.sabuk === s); if (!q.length) throw new Error(`Belum ada soal untuk tingkatan ${s}.`); data.jumlahSoal[s] = q.length;
           btch.set(rd('tes', ref.id, 'paket', s), { soal: q.map((x) => ({ soal: x.soal, opsi: x.opsi })) }); btch.set(rd('tes', ref.id, 'kunci', s), { kunci: q.map((x) => x.benar) });
@@ -146,24 +152,29 @@ async function hapusSesi(tipe, tid) {
 }
 // Tes tulis di kertas: admin mengetik nilainya.
 async function nilaiManual(t) {
-  kerangka(`${judul(t.nama, `Nilai manual · ${rentang(t)}`)}<p><a href="#/admin/tulis">Kembali ke daftar sesi</a></p><div class="card"><p>Isi jumlah jawaban benar, nilainya dihitung otomatis. Target jumlah benar diatur di Pengaturan, Tes tulis. <span id="gg"></span></p><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="gulir mt"><table class="tabel-tes"><thead><tr><th>No.</th><th>Nama</th><th>Asal ranting</th><th>Naik ke</th><th>Jumlah benar</th><th class="angka">Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="6">Memuat...</td></tr></tbody></table></div><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div>`, 'admin/tulis');
+  kerangka(`${judul(t.nama, `Nilai manual · ${rentang(t)}`)}<p><a href="#/admin/tulis">Kembali ke daftar sesi</a></p><div class="card"><p>Isi jumlah jawaban benar, nilainya dihitung otomatis. Target jumlah benar diatur di Pengaturan, Tes tulis. <span id="gg"></span></p><input id="q" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="gulir mt"><table class="tabel-tes"><thead><tr><th>No.</th><th>Nama</th><th>Asal ranting</th><th>Naik ke</th><th>Jumlah benar</th><th class="angka">Nilai</th></tr></thead><tbody id="tb"><tr><td colspan="6">Memuat...</td></tr></tbody></table></div><div class="aksi"><button class="alt kecil" id="pes" hidden>Pasang soal esai ke sesi ini</button><button class="bahaya kecil" id="hps">Hapus sesi ini</button></div></div>`, 'admin/tulis');
+  // Sesi manual yang dibuat dengan versi lama belum memuat soal esai.
+  $('#pes').hidden = !!(t.esai || []).length;
+  $('#pes').onclick = async () => { try { const q = (await getDocs(soalRef())).docs.map(isi).filter((x) => x.jenis === 'esai').sort((a, b) => (a.urut || 0) - (b.urut || 0)), e = salinanEsai(q, t.sabuk); if (!e.length) throw new Error('Bank soal esai untuk tingkatan sesi ini masih kosong.'); await updateDoc(rd('tes', t.id), { esai: e }); t.esai = e; $('#pes').hidden = true; toast(`${e.length} soal esai dipasang.`); } catch (e) { toast(pesanError(e), true); } };
   $('#hps').onclick = () => hapusSesi('tulis', t.id);
   let semua = null, n = new Map(); const beres = new Set(); // penanda hijau tetap ada walau tabel digambar ulang
   const nilaiTeks = (v, tk) => { const x = skorTulis(S.ujian, tk, v); return x === null ? '-' : x.toFixed(1).replace('.', ','); };
   const cari = () => $$('#tb tr[data-nm]').forEach((r) => { r.hidden = !r.dataset.nm.includes($('#q').value.trim().toLowerCase()); });
   const gambar = () => {
     if (!semua || !hd.siap() || !$('#tb') || $('#tb').contains(document.activeElement)) return; const ds = semua.filter((p) => !hd.gugur(p)), h = semua.length - ds.length; $('#gg').textContent = h ? `${h} peserta tidak ditampilkan karena tidak hadir.` : '';
-    $('#tb').innerHTML = ds.map((p, i) => { const v = n.get(p.id), sini = v && v.tid === t.id; return `<tr data-id="${esc(p.id)}" data-nm="${esc(p.nama.toLowerCase())}"><td>${i + 1}</td><td class="nm">${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><input type="number" inputmode="decimal" min="0" max="${targetTulis(S.ujian, tingkatUji(p))}" step="1" data-tk="${esc(tingkatUji(p))}" class="${beres.has(p.id) ? 'simpan' : ''}" value="${sini ? benarManual(v) ?? '' : ''}" aria-label="Jumlah benar ${esc(p.nama)}"><small class="muted target">${v && !sini ? 'sudah ada nilai dari sesi lain' : `dari ${targetTulis(S.ujian, tingkatUji(p))}`}</small></td><td class="angka na"><b>${sini ? nilaiTeks(v, tingkatUji(p)) : '-'}</b></td></tr>`; }).join('') || '<tr><td colspan="6">Belum ada peserta untuk tingkatan ini.</td></tr>'; cari();
+    $('#tb').innerHTML = ds.map((p, i) => { const { t: v, o } = n.get(p.id) || {}, sini = v && v.tid === t.id; return `<tr data-id="${esc(p.id)}" data-nm="${esc(p.nama.toLowerCase())}"><td>${i + 1}</td><td class="nm">${esc(p.nama)}</td><td>${esc(namaRanting(p.ranting))}</td><td>${esc(p.naikKe || '-')}</td><td><input type="number" inputmode="decimal" min="0" max="${targetTulis(S.ujian, tingkatUji(p))}" step="1" data-tk="${esc(tingkatUji(p))}" class="${beres.has(p.id) ? 'simpan' : ''}" value="${sini ? benarManual(v) ?? '' : ''}" aria-label="Jumlah benar ${esc(p.nama)}"><small class="muted target">${v && !sini ? 'sudah ada nilai dari sesi lain' : `dari ${targetTulis(S.ujian, tingkatUji(p))}`}</small><small class="muted target">${sini ? esc(teksOleh(o)) : ''}</small></td><td class="angka na"><b>${sini ? nilaiTeks(v, tingkatUji(p)) : '-'}</b></td></tr>`; }).join('') || '<tr><td colspan="6">Belum ada peserta untuk tingkatan ini.</td></tr>'; cari();
   };
   const hd = pantauHadir(gambar), gagal = (e) => toast(pesanError(e), true);
   sub(onSnapshot(rc('peserta'), (s) => { semua = s.docs.map(isi).filter((p) => t.sabuk.includes(tingkatUji(p))).sort(urutNama); gambar(); }, gagal));
-  sub(onSnapshot(rc('nilai'), (s) => { n = new Map(s.docs.map((x) => [x.id, x.data().tulis])); gambar(); }, gagal));
+  sub(onSnapshot(rc('nilai'), (s) => { n = new Map(s.docs.map((x) => [x.id, { t: x.data().tulis, o: (x.data({ serverTimestamps: 'estimate' }).oleh || {}).tulis }])); gambar(); }, gagal));
   $('#q').oninput = cari;
   $('#tb').addEventListener('change', async (e) => {
     const i = e.target, v = i.value === '' ? null : Number(i.value); i.classList.remove('simpan', 'salah'); const mx = Number(i.max); if (v !== null && !(Number.isInteger(v) && v >= 0 && v <= mx)) { i.classList.add('salah'); toast(`Isi jumlah benar 0 sampai ${mx}. Bila soalnya lebih banyak, ubah target di Pengaturan, Tes tulis.`, true); return; }
+    const id = i.closest('tr').dataset.id, { t: td, o } = n.get(id) || {}, lama = td ? benarManual(td) ?? null : null;
+    if (lama !== null && (lama !== v || td.tid !== t.id) && ((o && o.u !== S.user.uid) || td.tid !== t.id || String(lama) !== i.defaultValue) && !await tanyaTimpa([{ nama: 'Jumlah benar', lama, v, o }])) { i.value = td.tid === t.id ? lama : ''; i.defaultValue = i.value; return; }
     const isian = v === null ? null : { manual: true, benar: v, tid: t.id }; $('.na b', i.closest('tr')).textContent = nilaiTeks(isian, i.dataset.tk);
-    const id = i.closest('tr').dataset.id; beres.add(id);
-    try { await setDoc(rd('nilai', id), { tulis: isian && { ...isian, skor: null } }, { merge: true }); i.classList.add('simpan'); } catch (er) { beres.delete(id); i.classList.add('salah'); toast('Belum tersimpan. ' + pesanError(er), true); }
+    beres.add(id); i.defaultValue = String(v ?? '');
+    try { await setDoc(rd('nilai', id), { tulis: isian && { ...isian, skor: null }, ...catatOleh('tulis') }, { merge: true }); i.classList.add('simpan'); } catch (er) { beres.delete(id); i.classList.add('salah'); toast('Belum tersimpan. ' + pesanError(er), true); }
   });
   $('#tb').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const b = e.target.closest('tr').nextElementSibling, n = b && $('input', b); if (n) n.focus(); else e.target.blur(); });
 }
@@ -179,6 +190,15 @@ export async function adminTesDetail(tipe, tid) {
   $('#hps').onclick = () => hapusSesi(tipe, tid);
   $('#tb').addEventListener('click', (e) => { const u = e.target.dataset.esai; if (u) dialogEsai(P.tes.get(tid), P.kerja.get(tid).get(u)); });
 }
+// Penguji: mengawasi tes tulis online (memakai pantauan yang sama dengan admin).
+export function panelAwas() {
+  pasangAksi();
+  dengar(() => {
+    if (!$('#tb')) return; panelTerkunci('tulis');
+    $('#tb').innerHTML = [...P.kerja].flatMap(([id, m]) => { const t = P.tes.get(id); return t ? [...m.values()].map((k) => ({ t, k })) : []; }).sort((a, b) => urutNama(a.k, b.k)).map(({ t, k }) => `<tr><td>${esc(k.nama)}</td><td>${esc(namaRanting(k.ranting))}</td><td>${esc(t.nama)}</td><td>${labelStatus(k.status)}</td><td class="angka">${k.keluar}</td></tr>`).join('') || '<tr><td colspan="5">Belum ada peserta yang mengerjakan tes online.</td></tr>';
+  });
+}
+export function adminSalinEsai() { kerangka(`${judul('Tes tulis', 'Salin jawaban esai dari kertas. Bisa diketik atau dibacakan.')}${tabTulis('salin')}${cariHtml()}`, 'admin/tulis'); pasangCari(isianEsai); }
 // ---------------- bank soal ----------------
 const HURUF = ['A', 'B', 'C', 'D'];
 export function periksaSoal({ sabuk, soal, opsi, benar }) {
