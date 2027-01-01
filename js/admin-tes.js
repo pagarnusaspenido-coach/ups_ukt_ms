@@ -244,12 +244,29 @@ export function adminSoal(jenis) {
 
 // Soal esai: tentang sikap dan karakter, tidak dinilai benar-salah.
 const ESAI_CONTOH = ['Kamu melihat temanmu diejek dan dijauhi teman-teman lain. Apa yang kamu lakukan?', 'Ceritakan saat kamu gagal atau kalah. Apa yang kamu rasakan dan apa yang kamu lakukan sesudahnya?', 'Pelatih menegurmu di depan teman-teman, padahal menurutmu kamu tidak salah. Bagaimana sikapmu?', 'Kamu punya kemampuan silat, lalu ada orang yang menantangmu berkelahi di luar latihan. Apa yang kamu lakukan?', 'Apa yang membuatmu semangat ikut latihan, dan apa yang kadang membuatmu malas atau malu?'];
+const MAKS_ESAI = 10;
+const penuh = (q) => TINGKATAN.some((t) => q.filter((x) => !x.sabuk || x.sabuk === t).length > MAKS_ESAI); // soal "semua tingkatan" ikut dihitung
 function adminEsai() {
   let ds = [], ubah = null;
-  kerangka(`${judul('Tes tulis', 'Soal esai tampil setelah pilihan ganda dikirim dan tidak memengaruhi nilai.')}${tabTulis('esai')}<div class="grid g2"><div class="card"><h2 id="jf">Tambah soal esai</h2><form id="fe"><label for="se">Pertanyaan</label><textarea id="se" rows="4" maxlength="1000"></textarea><label for="ts">Untuk peserta yang naik ke</label><select id="ts">${optTingkat('', 'Semua tingkatan')}</select><div class="aksi"><button>Simpan soal</button><button type="button" class="alt" id="batal" hidden>Batal ubah</button></div></form></div>
+  kerangka(`${judul('Tes tulis', 'Soal esai tampil setelah pilihan ganda dikirim dan tidak memengaruhi nilai.')}${tabTulis('esai')}<div class="grid g2"><div class="card"><h2 id="jf">Tambah soal esai</h2><form id="fe"><label for="se">Pertanyaan</label><textarea id="se" rows="4" maxlength="1000"></textarea><label for="ts">Untuk peserta yang naik ke</label><select id="ts">${optTingkat('', 'Semua tingkatan')}</select><div class="aksi"><button>Simpan soal</button><button type="button" class="alt" id="batal" hidden>Batal ubah</button></div></form><hr><h2>Impor dari Excel</h2><p>Kolom: <b>Tingkatan, Soal</b>. Tingkatan dikosongkan bila soalnya untuk semua.</p><label for="fx">Pilih berkas Excel</label><input id="fx" type="file" accept=".xlsx,.xls,.csv"><div id="hx"></div></div>
     <div class="card"><h2>Daftar soal esai</h2><div id="isi"></div></div></div>`, 'admin/tulis');
   const kosong = () => { ubah = null; $('#fe').reset(); $('#jf').textContent = 'Tambah soal esai'; $('#batal').hidden = true; }; $('#batal').onclick = kosong;
-  $('#fe').addEventListener('submit', async (e) => { e.preventDefault(); const soal = $('#se').value.trim(); if (!soal) { toast('Isi pertanyaannya.', true); return; } if (!ubah && ds.length >= 20) { toast('Maksimal 20 soal esai.', true); return; } try { const d = { jenis: 'esai', soal, sabuk: $('#ts').value }; if (ubah) await updateDoc(soalRef(ubah), d); else await addDoc(soalRef(), { ...d, urut: Date.now() }); kosong(); toast('Soal esai tersimpan.'); } catch (er) { toast(pesanError(er), true); } });
+  $('#fe').addEventListener('submit', async (e) => { e.preventDefault(); const soal = $('#se').value.trim(); if (!soal) { toast('Isi pertanyaannya.', true); return; } if (penuh([...ds.filter((x) => x.id !== ubah), { sabuk: $('#ts').value }])) { toast(`Maksimal ${MAKS_ESAI} soal esai per tingkatan.`, true); return; } try { const d = { jenis: 'esai', soal, sabuk: $('#ts').value }; if (ubah) await updateDoc(soalRef(ubah), d); else await addDoc(soalRef(), { ...d, urut: Date.now() }); kosong(); toast('Soal esai tersimpan.'); } catch (er) { toast(pesanError(er), true); } });
+  $('#fx').addEventListener('change', async () => {
+    const f = $('#fx').files[0]; if (!f) return; const el = $('#hx');
+    try {
+      const X = await muatXlsx(), w = X.read(await f.arrayBuffer()), r = X.utils.sheet_to_json(w.Sheets[w.SheetNames[0]], { defval: '', raw: false }), baik = [], salah = [];
+      r.forEach((x, i) => {
+        const k = {}; Object.keys(x).forEach((n) => { k[n.trim().toLowerCase()] = String(x[n]).trim(); }); if (!k.soal && !k.tingkatan) return; const t = (k.tingkatan || '').toLowerCase(), tk = TINGKATAN.find((y) => y.toLowerCase() === t);
+        if (!k.soal) salah.push(`Baris ${i + 2}: soal kosong`); else if (!tk && t && !/^semua/.test(t)) salah.push(`Baris ${i + 2}: tingkatan "${k.tingkatan}" tidak dikenal`); else if ('jawaban' in k) salah.push(`Baris ${i + 2}: ini soal pilihan ganda, bukan esai`); else baik.push({ jenis: 'esai', soal: k.soal.slice(0, 1000), sabuk: tk || '' });
+      });
+      el.innerHTML = `<p><b>${baik.length} soal esai siap diimpor.</b>${salah.length ? ` ${salah.length} baris dilewati:` : ''}</p>${salah.length ? `<ul class="muted">${salah.slice(0, 20).map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}${baik.length ? `${ds.length ? `<label class="centang"><input type="checkbox" id="gt"> Hapus ${ds.length} soal esai yang sekarang ada, ganti dengan isi berkas ini</label>` : ''}<button type="button" id="im">Impor soal esai</button>` : ''}`;
+      if (baik.length) $('#im').onclick = async () => {
+        const ganti = !!($('#gt') && $('#gt').checked), lama = ganti ? ds : []; if (penuh([...(ganti ? [] : ds), ...baik])) { toast(`Melebihi ${MAKS_ESAI} soal esai per tingkatan. Centang hapus soal yang sekarang ada.`, true); return; } $('#im').disabled = true;
+        try { const b = writeBatch(db), t0 = Date.now(); lama.forEach((x) => b.delete(soalRef(x.id))); baik.forEach((q, i) => b.set(doc(soalRef()), { ...q, urut: t0 + i })); await b.commit(); kosong(); el.innerHTML = ''; $('#fx').value = ''; toast(`${baik.length} soal esai diimpor.`); } catch (er) { toast(pesanError(er), true); $('#im').disabled = false; }
+      };
+    } catch (er) { el.innerHTML = `<div class="ban err">Berkas tidak bisa dibaca. ${esc(pesanError(er))}</div>`; }
+  });
   $('#isi').addEventListener('click', async (e) => {
     const { ub, hp, contoh } = e.target.dataset;
     try {
