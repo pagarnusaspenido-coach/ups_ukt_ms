@@ -6,11 +6,17 @@ const { getDoc } = F;
 export const nomorPeserta = (p) => (p.nomor ? String(p.nomor).padStart(3, '0') : '-');
 export const namaBerkas = (s) => String(s).normalize('NFKD').replace(/[^A-Za-z0-9 ]/g, '').trim().replace(/\s+/g, '-') || 'berkas';
 export const KARTU_BAWAAN = { templat: '', latar: '', logoMs: true, logo: [] };
-export async function muatKartu() { const d = await getDoc(rd('kartu', 'desain')); return { ...KARTU_BAWAAN, ...(d.exists() ? d.data() : {}) }; }
+export async function muatKartu() {
+  const d = await getDoc(rd('kartu', 'desain')); const k = { ...KARTU_BAWAAN, ...(d.exists() ? d.data() : {}) };
+  if (desainSama(k.templat)) { k.templat = ''; k.latar = ''; k.tata = null; }
+  // Posisi yang disimpan untuk desain bawaan versi lama tidak cocok dengan desain sekarang.
+  if (!k.templat && !k.latar && k.tata && !k.tata.some((e) => e.id === 'KARTU')) k.tata = null;
+  return k;
+}
 
 const L = 900, T = 1300;
 export const UKURAN_KARTU = { L, T };
-// Tata letak bawaan. n = jumlah logo, supaya logo berada di tengah selama posisinya belum diatur sendiri.
+// Tata letak awal di atas gambar latar sendiri. n = jumlah logo, supaya logo berada di tengah selama posisinya belum diatur sendiri.
 export function tataKartu(n, gelap = '#ffffff') {
   const w = 110, j = 26, x0 = (L - n * w - (n - 1) * j) / 2, m = L * 0.92;
   return [1, 2, 3].map((i) => kotak(`LOGO${i}`, `Logo ${i}`, x0 + (i - 1) * (w + j), 34, w, w)).concat([
@@ -19,11 +25,30 @@ export function tataKartu(n, gelap = '#ffffff') {
     tulis('SABUK', 'Sabuk dan naik ke', '{{SABUK}} ke {{NAIK_KE}}', 450, 990, 38, '#41506a', true, m), tulis('NOMOR', 'Nomor peserta', '{{NOMOR}}', 450, 1145, 140, '#0b1f3a', true, m)]);
 }
 const bungkus = (isi) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${L} ${T}" width="${L}" height="${T}">${isi}</svg>`;
-const dekor = `<rect width="${L}" height="${T}" fill="#ffffff"/><rect width="${L}" height="330" fill="#0b1f3a"/><rect y="1190" width="${L}" height="110" fill="#0b1f3a"/><text x="450" y="1262" font-size="48" font-weight="800" fill="#ffffff" text-anchor="middle" font-family="Arial, sans-serif">PESERTA</text>`;
+const dekor = `<defs><linearGradient id="malam" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1a33"/><stop offset="1" stop-color="#163a70"/></linearGradient><clipPath id="miring"><path d="M0 470 L900 340 L900 730 L0 860 Z"/></clipPath></defs>
+  <rect width="${L}" height="${T}" fill="#ffffff"/>
+  <path d="M0 446 L900 316 L900 340 L0 470 Z" fill="#e8b130"/><path d="M0 470 L900 340 L900 730 L0 860 Z" fill="url(#malam)"/>
+  <g clip-path="url(#miring)" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="30"><path d="M-60 900 L170 300"/><path d="M10 900 L240 300"/><path d="M80 900 L310 300"/><path d="M660 900 L890 300"/><path d="M730 900 L960 300"/><path d="M800 900 L1030 300"/></g>
+  <rect x="60" y="1000" width="340" height="112" rx="20" fill="#eef2f8"/><rect x="500" y="1000" width="340" height="112" rx="20" fill="#fdf3d9"/>
+  <path d="M424 1056 H470 M452 1036 L474 1056 L452 1076" fill="none" stroke="#e8b130" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M0 1160 L900 1130 L900 1142 L0 1172 Z" fill="#e8b130"/><path d="M0 1172 L900 1142 L900 1300 L0 1300 Z" fill="url(#malam)"/>`;
+// Tata letak desain bawaan (biru tua dan emas, senada dengan sertifikat).
+function tataBawaan() {
+  const m = L * 0.92, g = '#0a1a33', a = '#44536b';
+  return [kotak('LOGO1', 'Logo 1', 46, 40, 140, 140), kotak('LOGO2', 'Logo 2', 714, 40, 140, 140), kotak('LOGO3', 'Logo 3', 200, 60, 100, 100),
+    tulis('KARTU', 'Tulisan Kartu tanda', 'Kartu tanda', 450, 92, 30, '#5a6a82', false), tulis('PESERTA', 'Tulisan PESERTA', 'PESERTA', 450, 152, 62, g),
+    tulis('UJIAN', 'Nama ujian', '{{UJIAN}}', 450, 244, 46, g, true, m), tulis('TANGGAL', 'Tanggal', '{{TANGGAL}}', 450, 290, 29, a, false, m), { ...kotak('FOTO', 'Foto', 275, 372, 350, 450), bulat: 26 },
+    tulis('NAMA', 'Nama peserta', '{{NAMA}}', 450, 916, 62, g, true, m), tulis('RANTING', 'Ranting', '{{RANTING}}', 450, 966, 34, a, false, m),
+    tulis('J_SABUK', 'Tulisan Sabuk sekarang', 'Sabuk sekarang', 230, 1036, 23, '#5a6a82', false, 320), tulis('SABUK', 'Sabuk sekarang', '{{SABUK}}', 230, 1088, 44, g, true, 320),
+    tulis('J_NAIK', 'Tulisan Naik ke', 'Naik ke', 670, 1036, 23, '#6f5a1d', false, 320), tulis('NAIK', 'Naik ke', '{{NAIK_KE}}', 670, 1088, 44, g, true, 320),
+    tulis('J_NOMOR', 'Tulisan Nomor peserta', 'Nomor peserta', 60, 1234, 32, '#ffffff', true, 520, 'start'), tulis('LOKASI', 'Lokasi', '{{LOKASI}}', 60, 1272, 25, '#c3d0e6', false, 540, 'start'), tulis('NOMOR', 'Nomor peserta', '{{NOMOR}}', 840, 1276, 116, '#ffffff', true, 0, 'end')];
+}
+// Berkas Desain-ID-Card.svg yang dahulu diunggah sama persis dengan desain bawaan, jadi dipindahkan ke sini supaya posisinya bisa diatur.
+export const desainSama = (t) => { let h = 5381; for (const c of ((t || '').match(/ (?:x|y|d|width|height|font-size|fill)="[^"]*"/g) || []).join('')) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h === 3203530945; };
 export const latarKartu = (k) => (k.latar ? `<image x="0" y="0" width="${L}" height="${T}" preserveAspectRatio="xMidYMid slice" href="${esc(k.latar)}"/>` : dekor);
-export const templatContoh = () => bungkus(`${dekor}\n  ${svgTata(tataKartu(3), { tanda: true })}`);
+export const templatContoh = () => bungkus(`${dekor}\n  ${svgTata(tataBawaan(), { tanda: true })}`);
 export const jumlahLogo = (k) => Math.min(3, (k.logoMs ? 1 : 0) + k.logo.length);
-export const tataSekarang = (k) => (k.tata && k.tata.length ? k.tata : tataKartu(jumlahLogo(k), k.latar && k.teksPutih === false ? '#0b1f3a' : '#ffffff'));
+export const tataSekarang = (k) => (k.tata && k.tata.length ? k.tata : !k.latar ? tataBawaan() : tataKartu(jumlahLogo(k), k.teksPutih === false ? '#0b1f3a' : '#ffffff'));
 export function dataKartu(p) {
   const u = S.ujian;
   return { NAMA: p.nama, NOMOR: nomorPeserta(p), RANTING: namaRanting(p.ranting), SABUK: p.sabuk, NAIK_KE: p.naikKe || '-', UJIAN: u.nama, TANGGAL: u.tanggal ? tglPanjang(u.tanggal) : '', LOKASI: u.lokasi, TANGGAL_LOKASI: [u.tanggal ? tglPanjang(u.tanggal) : '', u.lokasi].filter(Boolean).join(' · ') };

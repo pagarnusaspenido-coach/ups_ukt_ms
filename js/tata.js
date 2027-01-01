@@ -9,7 +9,9 @@ export const kotak = (id, nama, x, y, w, h) => ({ jenis: id === 'FOTO' ? 'foto' 
 function svgSatu(e, tanda) {
   if (e.jenis !== 'teks') {
     const s = Math.round(Math.min(e.w, e.h) / 5);
-    return `<rect id="${esc(e.id)}" x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" fill="#cfd8e6"/>${tanda ? `<text x="${e.x + e.w / 2}" y="${e.y + e.h / 2 + s / 3}" font-size="${s}" font-weight="700" fill="#0a1a33" text-anchor="middle" font-family="Arial, sans-serif">${e.jenis === 'foto' ? 'FOTO' : `LOGO ${e.id.slice(-1)}`}</text>` : ''}`;
+    // Foto bersudut bulat diberi bingkai putih; guntingannya ikut bergeser bersama fotonya.
+    const r = e.bulat || 0, buka = r ? `<clipPath id="gunting${esc(e.id)}"><rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="${r}"/></clipPath><rect x="${e.x - 12}" y="${e.y - 12}" width="${e.w + 24}" height="${e.h + 24}" rx="${r + 10}" fill="#ffffff"/><g clip-path="url(#gunting${esc(e.id)})">` : '';
+    return `${buka}<rect id="${esc(e.id)}" x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}"${r ? ` rx="${r}"` : ''} fill="#cfd8e6"/>${r ? '</g>' : ''}${tanda ? `<text x="${e.x + e.w / 2}" y="${e.y + e.h / 2 + s / 3}" font-size="${s}" font-weight="700" fill="#0a1a33" text-anchor="middle" font-family="Arial, sans-serif">${e.jenis === 'foto' ? 'FOTO' : `LOGO ${e.id.slice(-1)}`}</text>` : ''}`;
   }
   return `<text x="${e.x}" y="${e.y}" font-size="${e.ukuran}" font-weight="${e.tebal ? 800 : 500}" fill="${esc(e.warna)}" text-anchor="${esc(e.rata)}" font-family="${esc(HURUF[e.huruf] || HURUF.biasa)}"${e.lebar ? ` data-lebar="${e.lebar}"` : ''}>${esc(e.isi)}</text>`;
 }

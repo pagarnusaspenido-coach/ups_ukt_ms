@@ -3,7 +3,7 @@ import { F, S, $, $$, esc, toast, pesanError, kerangka, judul, db, rd, muatUjian
 import { mulaiPantau, sinkronJam } from './admin-tes.js';
 import { mulaiSabuk } from './sabuk-ms.js';
 import { muatSertifikat } from './sertifikat.js';
-import { muatKartu, gambarKartu, templatContoh, bacaTemplat, UKURAN_KARTU, latarKartu, tataSekarang, dataKartu, jumlahLogo } from './idcard.js';
+import { muatKartu, gambarKartu, templatContoh, bacaTemplat, UKURAN_KARTU, desainSama, latarKartu, tataSekarang, dataKartu, jumlahLogo } from './idcard.js';
 import { bagianPosisi, unduhPanduan } from './tata.js';
 import { aturSertifikat } from './admin-sertifikat.js';
 import { buatAkunPanitia, loginRef } from './akun.js';
@@ -76,7 +76,7 @@ async function kartu() {
   const contoh = { nama: 'Nama Lengkap Peserta', nomor: 1, ranting: (S.ranting[0] || {}).id || 'Nama Ranting', sabuk: 'Dasar', naikKe: 'Putih' };
   let urut = 0; const gambar = async () => {
     const u = ++urut, mx = k.logoMs ? 2 : 3; if (k.logo.length > mx) k.logo = k.logo.slice(0, mx); $('#dl').innerHTML = k.logo.map((l, i) => `<span class="logo-kecil"><img src="${gambarAman(l)}" alt="Logo ${i + 1}"><button type="button" class="kecil alt" data-hl="${i}">Hapus</button></span>`).join(''); $('#lf').disabled = k.logo.length >= mx;
-    $('#ds').textContent = k.templat ? 'Memakai templat SVG yang diunggah.' : k.latar ? 'Memakai gambar latar yang diunggah.' : 'Memakai desain bawaan.'; $('#tpw').hidden = !k.latar || !!k.tata;
+    $('#ds').textContent = k.templat ? 'Memakai templat SVG yang diunggah.' : k.latar ? 'Memakai gambar latar yang diunggah.' : 'Memakai desain bawaan (biru tua dan emas).'; $('#tpw').hidden = !k.latar || !!k.tata;
     try { const c = await gambarKartu(contoh, '', k); if (u !== urut || !$('#pv')) return; $('#pv').replaceChildren(c); } catch (e) { $('#pv').innerHTML = `<div class="ban err">Pratinjau gagal. ${esc(pesanError(e))}</div>`; }
   };
   let ps = null; const ulang = () => { if (ps && !k.tata) ps.buka(); else if (ps) ps.segar(); return gambar(); };
@@ -88,7 +88,7 @@ async function kartu() {
     try {
       if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
         const t = await f.text(), s = bacaTemplat(t), kurang = []; if (!/\{\{\s*NAMA\s*\}\}/i.test(s.textContent)) kurang.push('tulisan {{NAMA}}'); if (![...s.querySelectorAll('[id]')].some((x) => /^foto/i.test(x.id))) kurang.push('kotak bernama FOTO');
-        const bersih = new XMLSerializer().serializeToString(s); if (bersih.length > 550000) throw new Error('Berkas SVG terlalu besar (maksimal sekitar 550 KB). Kecilkan gambar di dalamnya.'); k.templat = bersih; k.latar = ''; if (kurang.length) toast(`Desain terpasang, tetapi ${kurang.join(' dan ')} tidak ditemukan.`, true);
+        const bersih = new XMLSerializer().serializeToString(s); if (bersih.length > 550000) throw new Error('Berkas SVG terlalu besar (maksimal sekitar 550 KB). Kecilkan gambar di dalamnya.'); k.templat = bersih; k.latar = ''; if (desainSama(bersih)) { k.templat = ''; k.tata = null; } if (kurang.length) toast(`Desain terpasang, tetapi ${kurang.join(' dan ')} tidak ditemukan.`, true);
       } else { k.latar = await kompresGambar(f, { maxDim: 1535, maksChar: 550000 }); k.templat = ''; }
       ps.buka(); await gambar();
     } catch (e) { toast(pesanError(e), true); } $('#tf').value = '';
